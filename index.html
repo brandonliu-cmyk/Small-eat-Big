@@ -1,0 +1,1021 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>大鱼吃小鱼：战斗进阶版</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #006994; font-family: 'Arial', sans-serif; touch-action: none; user-select: none; -webkit-user-select: none;}
+        #gameCanvas { display: block; }
+        #uiLayer { position: absolute; top: 10px; left: 10px; color: white; pointer-events: none; }
+        .stat-box { background: rgba(0,0,0,0.6); padding: 12px; border-radius: 8px; margin-bottom: 5px; min-width: 150px;}
+        .stat-row { display: flex; justify-content: space-between; margin-bottom: 4px; font-size: 14px;}
+        #digestBarContainer { width: 100%; height: 8px; background: #333; border-radius: 4px; overflow: hidden; margin-top: 8px; opacity: 0; transition: opacity 0.3s;}
+        #digestBar { width: 0%; height: 100%; background: #ffcc00; transition: width 0.1s; }
+        #staminaBarContainer { width: 100%; height: 8px; background: #333; border-radius: 4px; overflow: hidden; margin-top: 8px; }
+        #staminaBar { width: 100%; height: 100%; background: #44cc44; transition: width 0.05s; }
+        #msg { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); color: white; font-size: 24px; text-align: center; display: none; text-shadow: 2px 2px 4px #000; pointer-events: auto; cursor: pointer; background: rgba(0,0,0,0.7); padding: 20px; border-radius: 10px;}
+        .control-tip { position: absolute; bottom: 20px; width: 100%; text-align: center; color: rgba(255,255,255,0.7); pointer-events: none; font-size: 12px;}
+        #skillPanel { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.7); display: flex; align-items: center; justify-content: center; z-index: 100; }
+        .skill-panel-inner { background: rgba(0,20,40,0.95); padding: 24px; border-radius: 12px; color: white; min-width: 280px; border: 1px solid rgba(255,255,255,0.2); }
+        .skill-panel-inner h3 { text-align: center; margin: 0 0 16px 0; color: #FFD700; font-size: 18px; }
+        .skill-row { display: flex; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.1); }
+        .skill-name { font-size: 16px; min-width: 60px; }
+        .skill-info { font-size: 12px; color: #aaa; min-width: 70px; }
+        .skill-preview { font-size: 12px; color: #66ff66; min-width: 80px; }
+        .skill-row button { background: #FFD700; color: #000; border: none; border-radius: 50%; width: 30px; height: 30px; font-size: 18px; cursor: pointer; font-weight: bold; pointer-events: auto; }
+        .skill-row button:hover { background: #FFA500; }
+    </style>
+</head>
+<body>
+
+<div id="uiLayer">
+    <div class="stat-box">
+        <div class="stat-row"><span>等级(LV):</span> <span id="uiLevel" style="color:#00ff00">1</span></div>
+        <div class="stat-row"><span>EXP:</span> <span id="uiExp" style="color:#ffcc00">0/50</span></div>
+        <div class="stat-row"><span>HP:</span> <span id="uiHp">100/100</span></div>
+        <div class="stat-row" style="color:#ff6666"><span>ATK:</span> <span id="uiAtk">20</span></div>
+        <div class="stat-row" style="color:#66ccff"><span>DEF:</span> <span id="uiDef">5</span></div>
+        <div class="stat-row" style="color:#66ffcc"><span>SPD:</span> <span id="uiSpd">5</span></div>
+        <div class="stat-row" style="color:#88aadd"><span>区域:</span> <span id="uiZone">浅滩</span></div>
+        <div class="stat-row" style="color:#7799cc"><span>离岸:</span> <span id="uiDist">0m</span> <span style="margin-left:8px;">深度:</span> <span id="uiDepth">0m</span></div>
+        <div class="stat-row" style="color:#FFD700; display:none;" id="uiSpRow"><span>技能点:</span> <span id="uiSp">0</span></div>
+        <div id="staminaBarContainer"><div id="staminaBar"></div><div style="text-align:center; font-size:10px; margin-top:2px; color:#aaa;">体力</div></div>
+        <div id="digestBarContainer"><div id="digestBar"></div><div style="text-align:center; font-size:10px; margin-top:2px;">消化中...</div></div>
+    </div>
+</div>
+
+<div id="msg">
+    <h2 id="endTitle">游戏结束</h2>
+    <p id="endReason">你被吃掉了</p>
+    <p style="font-size:14px; color:#aaa;">点击此处重新开始</p>
+</div>
+<div id="skillPanel" style="display:none;">
+    <div class="skill-panel-inner">
+        <h3>升级! 分配技能点 (<span id="spRemain">0</span>)</h3>
+        <div class="skill-row">
+            <span class="skill-name">❤️ HP</span>
+            <span class="skill-info">已分配: <span id="spHp">0</span></span>
+            <span class="skill-preview">+15 生命值</span>
+            <button onclick="allocate('hp')">+</button>
+        </div>
+        <div class="skill-row">
+            <span class="skill-name">⚔️ ATK</span>
+            <span class="skill-info">已分配: <span id="spAtk">0</span></span>
+            <span class="skill-preview">+3 攻击力</span>
+            <button onclick="allocate('atk')">+</button>
+        </div>
+        <div class="skill-row">
+            <span class="skill-name">🛡️ DEF</span>
+            <span class="skill-info">已分配: <span id="spDef">0</span></span>
+            <span class="skill-preview">+2 防御力</span>
+            <button onclick="allocate('def')">+</button>
+        </div>
+        <div class="skill-row">
+            <span class="skill-name">💨 SPD</span>
+            <span class="skill-info">已分配: <span id="spSpd">0</span></span>
+            <span class="skill-preview">+0.3 速度</span>
+            <button onclick="allocate('spd')">+</button>
+        </div>
+    </div>
+</div>
+<div class="control-tip">🔴食肉鱼会主动攻击 / 🔵食草鱼会逃跑 / 按住左键加速冲刺</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+    // --- 游戏配置 ---
+    const CONFIG = {
+        baseSize: 12,
+        baseSpeed: 5,
+        digestSlowDown: 0.6, 
+        swallowRatio: 1.4,
+        atkMultiplier: 2.5,
+        defMultiplier: 1.2,
+        collisionCoolDown: 30,
+        pointBonusHp: 15,
+        pointBonusAtk: 3,
+        pointBonusDef: 2,
+        pointBonusSpd: 0.3,
+        expBase: 50,
+        expPerLevel: 30,
+        // 世界地图
+        worldWidth: 4000,
+        worldHeight: 3000,
+        maxEntities: 30,
+    };
+
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    // UI 引用
+    const ui = {
+        level: document.getElementById('uiLevel'),
+        exp: document.getElementById('uiExp'),
+        hp: document.getElementById('uiHp'),
+        atk: document.getElementById('uiAtk'),
+        def: document.getElementById('uiDef'),
+        spd: document.getElementById('uiSpd'),
+        zone: document.getElementById('uiZone'),
+        dist: document.getElementById('uiDist'),
+        depth: document.getElementById('uiDepth'),
+        sp: document.getElementById('uiSp'),
+        spRow: document.getElementById('uiSpRow'),
+        digestBox: document.getElementById('digestBarContainer'),
+        digestBar: document.getElementById('digestBar'),
+        staminaBar: document.getElementById('staminaBar'),
+        msg: document.getElementById('msg'),
+        endReason: document.getElementById('endReason')
+    };
+
+    let w, h;
+    let particles = [];
+    let texts = []; // 飘字
+    let entities = []; // 包含玩家、敌人、食物
+    let player;
+    let gameRunning = true;
+    let frameCount = 0;
+
+    // 摄像机
+    let camera = { x: 0, y: 0 };
+
+    // 区域系统：根据离岸距离(X)和深度(Y)计算区域等级 0~1
+    function getZoneLevel(worldX, worldY) {
+        let distFactor = Math.max(0, worldX) / CONFIG.worldWidth;
+        let depthFactor = Math.max(0, worldY) / CONFIG.worldHeight;
+        return Math.min(1, (distFactor + depthFactor) / 2);
+    }
+
+    function getZoneName(zoneLevel) {
+        if (zoneLevel < 0.2) return "浅滩";
+        if (zoneLevel < 0.4) return "近海";
+        if (zoneLevel < 0.6) return "远海";
+        if (zoneLevel < 0.8) return "深海";
+        return "深渊";
+    }
+
+    function getWaterColor(zoneLevel) {
+        let r = Math.floor(0 + (1 - zoneLevel) * 20);
+        let g = Math.floor(30 + (1 - zoneLevel) * 120);
+        let b = Math.floor(60 + (1 - zoneLevel) * 90);
+        return `rgb(${r},${g},${b})`;
+    }
+
+    // --- 基础类 ---
+    class Entity {
+        constructor(x, y, radius) {
+            this.x = x;
+            this.y = y;
+            this.radius = radius;
+            this.vx = 0;
+            this.vy = 0;
+            this.dead = false;
+            this.color = "#fff";
+            this.type = "entity"; // player, enemy, food
+            
+            // 战斗属性
+            this.maxHp = this.radius * 10;
+            this.hp = this.maxHp;
+            this.cooldown = 0; // 攻击冷却
+            this.updateStats();
+        }
+
+        updateStats() {
+            // 核心：基于体型的攻防计算
+            // 攻击力稍微高一点，鼓励进攻；防御力低一点，避免打不动
+            this.atk = Math.floor(this.radius * CONFIG.atkMultiplier); 
+            this.def = Math.floor(this.radius * CONFIG.defMultiplier);
+            this.maxHp = Math.floor(this.radius * 10);
+            if(this.hp > this.maxHp) this.hp = this.maxHp;
+        }
+
+        takeDamage(amount, sourceX, sourceY) {
+            // 计算减伤：伤害 = 攻击 - 防御
+            let finalDmg = Math.max(1, amount - this.def); // 至少扣1点血
+            
+            this.hp -= finalDmg;
+            
+            // 击退效果
+            let angle = Math.atan2(this.y - sourceY, this.x - sourceX);
+            let force = 10; 
+            this.vx += Math.cos(angle) * force;
+            this.vy += Math.sin(angle) * force;
+
+            // 飘字
+            spawnText(this.x, this.y - this.radius, `-${Math.floor(finalDmg)}`, "#ff3333");
+            spawnParticle(this.x, this.y, 5, "#ff0000");
+
+            if (this.hp <= 0) {
+                this.hp = 0;
+                this.die();
+            } else {
+                // 如果没死，但受到重击，掉落“肉块”（经验值）
+                // 模拟“撕咬”效果
+                if (Math.random() > 0.5) {
+                    spawnFood(this.x, this.y, 3, this.radius * 0.5); 
+                }
+            }
+        }
+
+        die() {
+            this.dead = true;
+            spawnParticle(this.x, this.y, 15, this.color);
+            // 死掉变成大块肉
+            spawnFood(this.x, this.y, this.radius * 0.6, this.radius * 5);
+        }
+
+        update() {
+            if(this.cooldown > 0) this.cooldown--;
+            this.x += this.vx;
+            this.y += this.vy;
+            
+            // 简单的物理摩擦力
+            this.vx *= 0.92;
+            this.vy *= 0.92;
+        }
+
+        draw(ctx) {
+            // 绘制血条
+            if (this.type !== 'food' && this.hp < this.maxHp) {
+                let barW = this.radius * 2;
+                let barH = 4;
+                ctx.fillStyle = "#333";
+                ctx.fillRect(this.x - this.radius, this.y - this.radius - 10, barW, barH);
+                ctx.fillStyle = "#00ff00";
+                let pct = this.hp / this.maxHp;
+                if(pct < 0.3) ctx.fillStyle = "#ff0000";
+                ctx.fillRect(this.x - this.radius, this.y - this.radius - 10, barW * pct, barH);
+            }
+        }
+    }
+
+    class Player extends Entity {
+        constructor() {
+            super(200, CONFIG.worldHeight / 4, CONFIG.baseSize);
+            this.type = "player";
+            this.color = "#00FF7F";
+            this.targetRadius = CONFIG.baseSize;
+            
+            // 消化系统
+            this.stomach = 0;
+            this.digestTimer = 0;
+            this.isDigesting = false;
+
+            // 等级与技能系统
+            this.level = 1;
+            this.exp = 0;
+            this.skillPoints = 0;
+            this.bonusPoints = { hp: 0, atk: 0, def: 0, spd: 0 };
+            this.moveSpeed = CONFIG.baseSpeed;
+
+            // 体力系统
+            this.maxStamina = 100;
+            this.stamina = this.maxStamina;
+            this.isSprinting = false;
+            this.isExhausted = false; // 体力耗尽的疲惫状态
+            this.staminaDrain = 1.5;  // 每帧消耗
+            this.staminaRegen = 0.4;  // 每帧恢复
+            this.sprintMultiplier = 2.0;   // 加速倍率
+            this.exhaustedMultiplier = 0.4; // 疲惫减速倍率
+            this.exhaustedThreshold = 30;   // 体力恢复到此值才解除疲惫
+        }
+
+        updateStats() {
+            // 在super()构造期间bonusPoints尚未初始化，回退到基类逻辑
+            if (!this.bonusPoints) {
+                super.updateStats();
+                return;
+            }
+
+            // 基础属性（体型派生）
+            let baseAtk = Math.floor(this.radius * CONFIG.atkMultiplier);
+            let baseDef = Math.floor(this.radius * CONFIG.defMultiplier);
+            let baseMaxHp = Math.floor(this.radius * 10);
+
+            // 加成属性（技能点派生）
+            let bonusAtk = this.bonusPoints.atk * CONFIG.pointBonusAtk;
+            let bonusDef = this.bonusPoints.def * CONFIG.pointBonusDef;
+            let bonusMaxHp = this.bonusPoints.hp * CONFIG.pointBonusHp;
+            let bonusSpd = this.bonusPoints.spd * CONFIG.pointBonusSpd;
+
+            // 最终属性
+            this.atk = baseAtk + bonusAtk;
+            this.def = baseDef + bonusDef;
+            let oldMaxHp = this.maxHp;
+            this.maxHp = baseMaxHp + bonusMaxHp;
+
+            // HP同比例调整
+            if (oldMaxHp > 0) {
+                this.hp = Math.floor(this.hp * (this.maxHp / oldMaxHp));
+            }
+            this.hp = Math.min(this.hp, this.maxHp);
+
+            // 速度
+            this.moveSpeed = CONFIG.baseSpeed + bonusSpd;
+        }
+
+        eat(xp) {
+            this.stomach += xp;
+            this.isDigesting = true;
+            this.digestTimer += xp * 2; // 消化时间
+            ui.digestBox.style.opacity = "1";
+            this.addExp(xp);
+        }
+
+        getExpToNextLevel() {
+            return CONFIG.expBase + (this.level - 1) * CONFIG.expPerLevel;
+        }
+
+        addExp(amount) {
+            if (amount <= 0) return;
+            this.exp += amount;
+            while (this.exp >= this.getExpToNextLevel()) {
+                this.exp -= this.getExpToNextLevel();
+                this.level++;
+                this.skillPoints++;
+                spawnText(this.x, this.y - 30, "升级! Lv." + this.level, "#FFFF00");
+                if (typeof showSkillPanel === 'function') showSkillPanel();
+            }
+        }
+
+        allocatePoint(attr) {
+            if (this.skillPoints <= 0) return;
+            if (!this.bonusPoints.hasOwnProperty(attr)) return;
+            this.skillPoints--;
+            this.bonusPoints[attr]++;
+            this.updateStats();
+        }
+
+        update() {
+            super.update();
+
+            // 消化逻辑
+            if (this.isDigesting) {
+                this.digestTimer--;
+                let maxT = this.stomach * 2; 
+                let pct = (this.digestTimer / 100) * 100; // 视觉值
+                ui.digestBar.style.width = Math.min(pct, 100) + "%";
+
+                if (this.digestTimer <= 0) {
+                    // 消化结算：增加体型，回血
+                    this.targetRadius += this.stomach * 0.1;
+                    this.hp = Math.min(this.hp + this.stomach * 2, this.maxHp);
+                    
+                    this.stomach = 0;
+                    this.isDigesting = false;
+                    ui.digestBox.style.opacity = "0";
+                    spawnText(this.x, this.y - 30, "UP!", "#FFFF00");
+                }
+            }
+
+            // 平滑变大
+            if (this.radius < this.targetRadius) {
+                this.radius += 0.05;
+                this.updateStats(); // 实时更新攻防
+            }
+
+            // 体力系统
+            if (this.isSprinting && this.stamina > 0 && !this.isExhausted) {
+                this.stamina -= this.staminaDrain;
+                if (this.stamina <= 0) {
+                    this.stamina = 0;
+                    this.isExhausted = true;
+                    this.isSprinting = false;
+                    spawnText(this.x, this.y - 30, "疲惫!", "#ff8800");
+                }
+            } else {
+                // 恢复体力
+                if (this.stamina < this.maxStamina) {
+                    this.stamina += this.staminaRegen;
+                    if (this.stamina >= this.maxStamina) this.stamina = this.maxStamina;
+                }
+                // 疲惫恢复
+                if (this.isExhausted && this.stamina >= this.exhaustedThreshold) {
+                    this.isExhausted = false;
+                }
+            }
+
+            // 移动控制
+            let moveSpeed = this.moveSpeed;
+            if (this.isDigesting) moveSpeed *= CONFIG.digestSlowDown;
+            if (this.isSprinting && !this.isExhausted && this.stamina > 0) {
+                moveSpeed *= this.sprintMultiplier;
+            } else if (this.isExhausted) {
+                moveSpeed *= this.exhaustedMultiplier;
+            }
+
+            let dx = mouse.worldX - this.x;
+            let dy = mouse.worldY - this.y;
+            let dist = Math.hypot(dx, dy);
+            
+            // 只有距离足够才移动，防止抖动
+            if (dist > 5) {
+                let angle = Math.atan2(dy, dx);
+                this.vx += Math.cos(angle) * (moveSpeed * 0.1); // 加速度模式
+                this.vy += Math.sin(angle) * (moveSpeed * 0.1);
+            }
+
+            // 边界（世界边界）
+            this.x = Math.max(this.radius, Math.min(CONFIG.worldWidth - this.radius, this.x));
+            this.y = Math.max(this.radius, Math.min(CONFIG.worldHeight - this.radius, this.y));
+
+            // 更新UI
+            ui.level.innerText = this.level;
+            ui.exp.innerText = Math.floor(this.exp) + "/" + this.getExpToNextLevel();
+            ui.hp.innerText = Math.floor(this.hp) + "/" + Math.floor(this.maxHp);
+            ui.atk.innerText = this.atk;
+            ui.def.innerText = this.def;
+            ui.spd.innerText = this.moveSpeed.toFixed(1);
+            let zl = getZoneLevel(this.x, this.y);
+            ui.zone.innerText = getZoneName(zl);
+            ui.dist.innerText = Math.floor(this.x / 10) + "m";
+            ui.depth.innerText = Math.floor(this.y / 10) + "m";
+            ui.staminaBar.style.width = (this.stamina / this.maxStamina * 100) + "%";
+            ui.staminaBar.style.background = this.isExhausted ? "#ff4444" : (this.stamina < 30 ? "#ff8800" : "#44cc44");
+            if (this.skillPoints > 0) {
+                ui.spRow.style.display = 'flex';
+                ui.sp.innerText = this.skillPoints;
+            } else {
+                ui.spRow.style.display = 'none';
+            }
+        }
+
+        draw(ctx) {
+            ctx.save();
+            ctx.translate(this.x, this.y);
+            // 旋转朝向鼠标（世界坐标）
+            let angle = Math.atan2(mouse.worldY - this.y, mouse.worldX - this.x);
+            ctx.rotate(angle);
+
+            // 身体
+            ctx.beginPath();
+            ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+            ctx.fillStyle = this.isDigesting ? "#D4A017" : this.color;
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = "#fff";
+            ctx.stroke();
+
+            // 眼睛
+            ctx.fillStyle = "white";
+            ctx.beginPath(); ctx.arc(this.radius*0.5, -this.radius*0.3, this.radius*0.3, 0, Math.PI*2); ctx.fill();
+            ctx.fillStyle = "black";
+            ctx.beginPath(); ctx.arc(this.radius*0.6, -this.radius*0.3, this.radius*0.1, 0, Math.PI*2); ctx.fill();
+
+            // 攻击刺 (如果攻击力高，显示刺)
+            if(this.atk > 30) {
+                 ctx.beginPath();
+                 ctx.moveTo(this.radius, 0);
+                 ctx.lineTo(this.radius+10, 0);
+                 ctx.strokeStyle = "#ff0000";
+                 ctx.stroke();
+            }
+
+            ctx.restore();
+            super.draw(ctx);
+        }
+
+        die() {
+            super.die();
+            endGame("你被击杀了！");
+        }
+    }
+
+    class Enemy extends Entity {
+        constructor(isCarnivore) {
+            // 根据玩家所在区域调整鱼的大小
+            let pZone = getZoneLevel(player.x, player.y);
+            let zoneSizeBoost = 1 + pZone * 1.5; // 深水区鱼更大 (1x ~ 2.5x)
+            let r;
+            if (isCarnivore) {
+                r = Math.random() < 0.15 ? (player.radius * 2.5) : (Math.random() * player.radius * 1.2 + 8);
+                r *= (0.8 + pZone * 0.6); // 深水区食肉鱼更大
+            } else {
+                r = Math.random() * player.radius * 0.9 + 4;
+                r *= (0.7 + pZone * 0.5);
+            }
+            // 在玩家周围随机位置生成（屏幕外一圈）
+            let spawnAngle = Math.random() * Math.PI * 2;
+            let spawnDist = Math.max(w, h) * 0.6 + Math.random() * 200;
+            let x = player.x + Math.cos(spawnAngle) * spawnDist;
+            let y = player.y + Math.sin(spawnAngle) * spawnDist;
+            // 限制在世界边界内
+            x = Math.max(r, Math.min(CONFIG.worldWidth - r, x));
+            y = Math.max(r, Math.min(CONFIG.worldHeight - r, y));
+            
+            super(x, y, r);
+            this.type = "enemy";
+            this.isCarnivore = isCarnivore;
+            this.detectRange = isCarnivore ? 200 : 180; // 初始感知范围
+            this.aggroRange = isCarnivore ? 300 : 0;    // 仇恨保持范围（比感知范围大）
+            this.aggroState = false;  // 是否处于仇恨状态
+            this.aggroLostTimer = 0;  // 脱离仇恨范围后的冷却计时（帧数）
+            this.aggroLostDelay = 120; // 脱离仇恨范围后多久放弃追逐（约2秒）
+            
+            // 巡逻逻辑（默认朝向玩家方向）
+            this.angle = Math.atan2(player.y - y, player.x - x) + (Math.random()-0.5);
+            let speed = (30 / r) + Math.random(); 
+            this.baseVx = Math.cos(this.angle) * speed;
+            this.baseVy = Math.sin(this.angle) * speed;
+            this.wanderTimer = 0;
+        }
+
+        update() {
+            let dx = player.x - this.x;
+            let dy = player.y - this.y;
+            let distToPlayer = Math.hypot(dx, dy);
+            let lerpFactor = 0.03; // 默认巡逻插值（平滑）
+
+            if (this.isCarnivore) {
+                // 自身血量低于一半 → 受伤逃跑
+                let isWounded = this.hp < this.maxHp * 0.5;
+                // 玩家体型远大于自己 → 害怕
+                let isScared = player.radius > this.radius * CONFIG.swallowRatio;
+                // 玩家血量低于一半 → 嗅到血腥味，即使体型小也敢进攻
+                let playerWeak = player.hp < player.maxHp * 0.5;
+                // 体型小但玩家虚弱时，不再害怕
+                let overrideScared = isScared && playerWeak;
+
+                if (isWounded && distToPlayer < this.aggroRange) {
+                    // 自己受伤严重 → 逃跑优先
+                    let fleeAngle = Math.atan2(-dy, -dx);
+                    let fleeSpeed = Math.min(3.5, (20 / this.radius) + 1.5);
+                    this.baseVx = Math.cos(fleeAngle) * fleeSpeed;
+                    this.baseVy = Math.sin(fleeAngle) * fleeSpeed;
+                    lerpFactor = 0.2;
+                    this.aggroState = false;
+                } else if (isScared && !overrideScared && distToPlayer < this.detectRange) {
+                    // 体型差距太大且玩家没虚弱 → 逃跑
+                    let fleeAngle = Math.atan2(-dy, -dx);
+                    let fleeSpeed = Math.min(3.5, (20 / this.radius) + 1.5);
+                    this.baseVx = Math.cos(fleeAngle) * fleeSpeed;
+                    this.baseVy = Math.sin(fleeAngle) * fleeSpeed;
+                    lerpFactor = 0.2;
+                    this.aggroState = false;
+                } else if (!isScared || overrideScared) {
+                    // 正常仇恨追击逻辑（或玩家虚弱时小鱼也敢追）
+                    let canAggro = overrideScared || this.radius >= player.radius * 0.6;
+
+                    if (canAggro && !this.aggroState && distToPlayer < this.detectRange) {
+                        this.aggroState = true;
+                        this.aggroLostTimer = 0;
+                    }
+
+                    if (this.aggroState) {
+                        if (distToPlayer < this.aggroRange) {
+                            this.aggroLostTimer = 0;
+                            let chaseAngle = Math.atan2(dy, dx);
+                            let chaseSpeed = Math.min(4.0, (20 / this.radius) + 2.0);
+                            this.baseVx = Math.cos(chaseAngle) * chaseSpeed;
+                            this.baseVy = Math.sin(chaseAngle) * chaseSpeed;
+                            lerpFactor = 0.25;
+                        } else {
+                            this.aggroLostTimer++;
+                            if (this.aggroLostTimer > this.aggroLostDelay) {
+                                this.aggroState = false;
+                                this.aggroLostTimer = 0;
+                            } else {
+                                let fadeFactor = 1 - (this.aggroLostTimer / this.aggroLostDelay);
+                                let chaseAngle = Math.atan2(dy, dx);
+                                let chaseSpeed = Math.min(4.0, (20 / this.radius) + 2.0) * fadeFactor;
+                                this.baseVx = Math.cos(chaseAngle) * chaseSpeed;
+                                this.baseVy = Math.sin(chaseAngle) * chaseSpeed;
+                                lerpFactor = 0.15;
+                            }
+                        }
+                    }
+                }
+            } else {
+                // 食草鱼AI：感知范围内逃离玩家
+                if (distToPlayer < this.detectRange) {
+                    let fleeAngle = Math.atan2(-dy, -dx); // 反方向
+                    let fleeSpeed = Math.min(3.0, (18 / this.radius) + 1.0);
+                    this.baseVx = Math.cos(fleeAngle) * fleeSpeed;
+                    this.baseVy = Math.sin(fleeAngle) * fleeSpeed;
+                    lerpFactor = 0.1; // 逃跑时反应更快
+                } else {
+                    // 随机游荡
+                    this.wanderTimer--;
+                    if (this.wanderTimer <= 0) {
+                        this.wanderTimer = 60 + Math.random() * 120;
+                        let wanderAngle = Math.random() * Math.PI * 2;
+                        let wanderSpeed = Math.min(1.2, (10 / this.radius) + 0.3);
+                        this.baseVx = Math.cos(wanderAngle) * wanderSpeed;
+                        this.baseVy = Math.sin(wanderAngle) * wanderSpeed;
+                    }
+                }
+            }
+
+            this.vx += (this.baseVx - this.vx) * lerpFactor;
+            this.vy += (this.baseVy - this.vy) * lerpFactor;
+            
+            super.update();
+
+            // 世界边界
+            this.x = Math.max(this.radius, Math.min(CONFIG.worldWidth - this.radius, this.x));
+            this.y = Math.max(this.radius, Math.min(CONFIG.worldHeight - this.radius, this.y));
+        }
+
+        draw(ctx) {
+            ctx.save();
+            // 朝向移动方向
+            let moveAngle = Math.atan2(this.vy, this.vx);
+            ctx.translate(this.x, this.y);
+            ctx.rotate(moveAngle);
+
+            let r = this.radius;
+
+            if (this.isCarnivore) {
+                // 食肉鱼：红色系，尖锐外形，有牙齿
+                let threatColor;
+                if (this.radius > player.radius * CONFIG.swallowRatio) threatColor = "#8B0000";
+                else if (this.radius > player.radius) threatColor = "#CC2200";
+                else threatColor = "#E85530";
+
+                // 身体（椭圆形，更修长）
+                ctx.beginPath();
+                ctx.ellipse(0, 0, r * 1.2, r * 0.75, 0, 0, Math.PI * 2);
+                ctx.fillStyle = threatColor;
+                ctx.fill();
+                ctx.strokeStyle = "rgba(0,0,0,0.4)";
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+
+                // 尾鳍（尖锐三角）
+                ctx.beginPath();
+                ctx.moveTo(-r * 0.9, 0);
+                ctx.lineTo(-r * 1.6, -r * 0.5);
+                ctx.lineTo(-r * 1.1, 0);
+                ctx.lineTo(-r * 1.6, r * 0.5);
+                ctx.closePath();
+                ctx.fillStyle = threatColor;
+                ctx.fill();
+
+                // 背鳍（锯齿状）
+                ctx.beginPath();
+                ctx.moveTo(-r * 0.3, -r * 0.7);
+                ctx.lineTo(0, -r * 1.1);
+                ctx.lineTo(r * 0.2, -r * 0.7);
+                ctx.lineTo(r * 0.4, -r * 1.0);
+                ctx.lineTo(r * 0.6, -r * 0.65);
+                ctx.fillStyle = threatColor;
+                ctx.fill();
+
+                // 眼睛（凶狠）
+                ctx.fillStyle = "#FFD700";
+                ctx.beginPath(); ctx.arc(r * 0.5, -r * 0.2, r * 0.22, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = "#000";
+                ctx.beginPath(); ctx.arc(r * 0.55, -r * 0.2, r * 0.1, 0, Math.PI * 2); ctx.fill();
+                // 眉毛（怒）
+                ctx.strokeStyle = threatColor;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(r * 0.3, -r * 0.45);
+                ctx.lineTo(r * 0.7, -r * 0.35);
+                ctx.stroke();
+
+                // 牙齿
+                ctx.fillStyle = "#fff";
+                for (let i = 0; i < 3; i++) {
+                    let tx = r * 0.9 + i * 0.5;
+                    ctx.beginPath();
+                    ctx.moveTo(tx, -r * 0.1);
+                    ctx.lineTo(tx + 3, r * 0.05);
+                    ctx.lineTo(tx - 1, r * 0.05);
+                    ctx.fill();
+                }
+            } else {
+                // 食草鱼：蓝绿色系，圆润外形，大眼睛
+                let herbColor = "#4FC3F7";
+                let bodyColor2 = "#81D4FA";
+
+                // 身体（圆润椭圆）
+                ctx.beginPath();
+                ctx.ellipse(0, 0, r * 1.0, r * 0.85, 0, 0, Math.PI * 2);
+                ctx.fillStyle = herbColor;
+                ctx.fill();
+                // 腹部高光
+                ctx.beginPath();
+                ctx.ellipse(0, r * 0.15, r * 0.7, r * 0.45, 0, 0, Math.PI * 2);
+                ctx.fillStyle = bodyColor2;
+                ctx.fill();
+                ctx.beginPath();
+                ctx.ellipse(0, 0, r * 1.0, r * 0.85, 0, 0, Math.PI * 2);
+                ctx.strokeStyle = "rgba(0,0,0,0.2)";
+                ctx.lineWidth = 1;
+                ctx.stroke();
+
+                // 尾鳍（圆润）
+                ctx.beginPath();
+                ctx.moveTo(-r * 0.7, 0);
+                ctx.quadraticCurveTo(-r * 1.5, -r * 0.6, -r * 1.1, -r * 0.1);
+                ctx.moveTo(-r * 0.7, 0);
+                ctx.quadraticCurveTo(-r * 1.5, r * 0.6, -r * 1.1, r * 0.1);
+                ctx.strokeStyle = herbColor;
+                ctx.lineWidth = 3;
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(-r * 0.8, 0);
+                ctx.bezierCurveTo(-r * 1.2, -r * 0.5, -r * 1.4, -r * 0.4, -r * 1.1, 0);
+                ctx.bezierCurveTo(-r * 1.4, r * 0.4, -r * 1.2, r * 0.5, -r * 0.8, 0);
+                ctx.fillStyle = herbColor;
+                ctx.fill();
+
+                // 背鳍（圆润小弧）
+                ctx.beginPath();
+                ctx.moveTo(-r * 0.1, -r * 0.8);
+                ctx.quadraticCurveTo(r * 0.15, -r * 1.15, r * 0.4, -r * 0.75);
+                ctx.fillStyle = "#29B6F6";
+                ctx.fill();
+
+                // 眼睛（大而圆，可爱）
+                ctx.fillStyle = "#fff";
+                ctx.beginPath(); ctx.arc(r * 0.4, -r * 0.15, r * 0.3, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = "#1565C0";
+                ctx.beginPath(); ctx.arc(r * 0.45, -r * 0.15, r * 0.15, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = "#fff";
+                ctx.beginPath(); ctx.arc(r * 0.5, -r * 0.22, r * 0.06, 0, Math.PI * 2); ctx.fill();
+            }
+
+            ctx.restore();
+            super.draw(ctx);
+        }
+    }
+
+    // --- 辅助系统 ---
+    function spawnFood(x, y, r, val) {
+        let f = new Entity(x, y, r);
+        f.type = "food";
+        f.color = "#FF69B4"; // 肉色
+        f.val = val;
+        // 肉块四散飞溅
+        let angle = Math.random() * Math.PI * 2;
+        let speed = Math.random() * 5;
+        f.vx = Math.cos(angle) * speed;
+        f.vy = Math.sin(angle) * speed;
+        entities.push(f);
+    }
+
+    function spawnParticle(x, y, count, color) {
+        for(let i=0; i<count; i++) {
+            particles.push({
+                x: x, y: y,
+                vx: (Math.random() - 0.5) * 8,
+                vy: (Math.random() - 0.5) * 8,
+                life: 1.0,
+                color: color
+            });
+        }
+    }
+
+    function spawnText(x, y, str, color) {
+        texts.push({x:x, y:y, str:str, color:color, life: 1.0});
+    }
+
+    // --- 核心物理与战斗逻辑 ---
+    function checkCollisions() {
+        for (let i = 0; i < entities.length; i++) {
+            let a = entities[i];
+            if (a.dead) continue;
+
+            // 玩家与其他物体的交互
+            if (a.type === 'player') continue; 
+            
+            // 简单的距离检测
+            let dx = player.x - a.x;
+            let dy = player.y - a.y;
+            let dist = Math.hypot(dx, dy);
+            let minDist = player.radius + a.radius;
+
+            if (dist < minDist) {
+                // 1. 食物/肉块逻辑
+                if (a.type === 'food') {
+                    player.eat(a.val);
+                    a.dead = true;
+                    spawnText(player.x, player.y, "+" + Math.floor(a.val), "#fff");
+                }
+                
+                // 2. 敌人逻辑
+                else if (a.type === 'enemy') {
+                    // 情况A：体型碾压 -> 直接吞噬
+                    if (player.radius > a.radius * CONFIG.swallowRatio) {
+                        player.eat(a.radius);
+                        a.die();
+                        spawnText(player.x, player.y, "秒杀!", "#FFD700");
+                    }
+                    // 情况B：被对方碾压 -> 玩家直接死亡
+                    else if (a.radius > player.radius * CONFIG.swallowRatio) {
+                        player.die();
+                    }
+                    // 情况C：体型相近或对方稍大 -> 战斗碰撞
+                    else {
+                        // 防止每一帧都计算伤害 (冷却)
+                        if (player.cooldown <= 0 && a.cooldown <= 0) {
+                            // 互相造成伤害
+                            // 玩家攻击敌人
+                            a.takeDamage(player.atk, player.x, player.y);
+                            // 敌人反击玩家 (玩家也会掉血)
+                            player.takeDamage(a.atk, a.x, a.y);
+                            
+                            // 震屏效果 (通过移动Canvas)
+                            canvas.style.transform = `translate(${Math.random()*4-2}px, ${Math.random()*4-2}px)`;
+                            setTimeout(()=>canvas.style.transform = "none", 50);
+
+                            // 重置冷却
+                            player.cooldown = CONFIG.collisionCoolDown;
+                            a.cooldown = CONFIG.collisionCoolDown;
+                        }
+                        
+                        // 物理排斥 (防止重叠)
+                        let angle = Math.atan2(dy, dx);
+                        let push = 2;
+                        player.x += Math.cos(angle) * push;
+                        player.y += Math.sin(angle) * push;
+                        a.x -= Math.cos(angle) * push;
+                        a.y -= Math.sin(angle) * push;
+                    }
+                }
+            }
+        }
+    }
+
+    // --- 主循环 ---
+    const mouse = { x: 0, y: 0, worldX: 0, worldY: 0 };
+    
+    function loop() {
+        if (!gameRunning) return;
+        requestAnimationFrame(loop);
+        frameCount++;
+
+        // 更新摄像机跟随玩家
+        camera.x = player.x - w / 2;
+        camera.y = player.y - h / 2;
+        // 限制摄像机在世界边界内
+        camera.x = Math.max(0, Math.min(CONFIG.worldWidth - w, camera.x));
+        camera.y = Math.max(0, Math.min(CONFIG.worldHeight - h, camera.y));
+
+        // 鼠标屏幕坐标 → 世界坐标
+        mouse.worldX = mouse.x + camera.x;
+        mouse.worldY = mouse.y + camera.y;
+
+        // 背景：根据玩家所在区域渲染水色
+        let zl = getZoneLevel(player.x, player.y);
+        ctx.fillStyle = getWaterColor(zl);
+        ctx.fillRect(0, 0, w, h);
+
+        // === 世界空间绘制（摄像机变换）===
+        ctx.save();
+        ctx.translate(-camera.x, -camera.y);
+
+        // 绘制背景网格（世界空间）
+        ctx.strokeStyle = "rgba(255,255,255,0.05)";
+        ctx.lineWidth = 1;
+        let gridSize = 50;
+        let startX = Math.floor(camera.x / gridSize) * gridSize;
+        let startY = Math.floor(camera.y / gridSize) * gridSize;
+        for (let gx = startX; gx < camera.x + w + gridSize; gx += gridSize) {
+            ctx.beginPath(); ctx.moveTo(gx, camera.y); ctx.lineTo(gx, camera.y + h); ctx.stroke();
+        }
+        for (let gy = startY; gy < camera.y + h + gridSize; gy += gridSize) {
+            ctx.beginPath(); ctx.moveTo(camera.x, gy); ctx.lineTo(camera.x + w, gy); ctx.stroke();
+        }
+
+        // 绘制岸边指示线（x=0处）
+        if (camera.x < 50) {
+            ctx.strokeStyle = "rgba(194,178,128,0.5)";
+            ctx.lineWidth = 4;
+            ctx.beginPath(); ctx.moveTo(0, camera.y); ctx.lineTo(0, camera.y + h); ctx.stroke();
+        }
+
+        // 生成敌人（围绕玩家位置，按区域调整）
+        if (Math.random() < 0.02 && entities.length < CONFIG.maxEntities) {
+            let pZone = getZoneLevel(player.x, player.y);
+            // 深水区食肉鱼比例更高
+            let carnivorePct = 0.3 + pZone * 0.4; // 0.3~0.7
+            let isCarnivore = Math.random() < carnivorePct;
+            entities.push(new Enemy(isCarnivore));
+        }
+
+        // 更新并绘制实体
+        entities.forEach(e => {
+            if (e.type === 'player') return;
+            e.update();
+            e.draw(ctx);
+        });
+        
+        // 玩家更新
+        if (!player.dead) {
+            player.update();
+            player.draw(ctx);
+            checkCollisions();
+        }
+
+        // 绘制粒子（世界空间）
+        for (let i = particles.length - 1; i >= 0; i--) {
+            let p = particles[i];
+            p.x += p.vx; p.y += p.vy; p.life -= 0.05;
+            ctx.globalAlpha = p.life; ctx.fillStyle = p.color;
+            ctx.fillRect(p.x, p.y, 4, 4);
+            ctx.globalAlpha = 1.0;
+            if (p.life <= 0) particles.splice(i, 1);
+        }
+
+        // 绘制飘字（世界空间）
+        for (let i = texts.length - 1; i >= 0; i--) {
+            let t = texts[i];
+            t.y -= 1; t.life -= 0.02;
+            ctx.globalAlpha = t.life;
+            ctx.fillStyle = t.color;
+            ctx.font = "bold 20px Arial";
+            ctx.strokeStyle = "black";
+            ctx.lineWidth = 2;
+            ctx.strokeText(t.str, t.x, t.y);
+            ctx.fillText(t.str, t.x, t.y);
+            ctx.globalAlpha = 1.0;
+            if (t.life <= 0) texts.splice(i, 1);
+        }
+
+        ctx.restore();
+        // === 世界空间绘制结束 ===
+
+        // 清理远离玩家的实体（距离>1500px）
+        entities = entities.filter(e => {
+            if (e.dead) return false;
+            if (e.type === 'player') return true;
+            let d = Math.hypot(e.x - player.x, e.y - player.y);
+            return d < 1500;
+        });
+    }
+
+    // --- 技能面板逻辑 ---
+    function showSkillPanel() {
+        gameRunning = false;
+        document.getElementById('skillPanel').style.display = 'flex';
+        updateSkillPanel();
+    }
+
+    function hideSkillPanel() {
+        document.getElementById('skillPanel').style.display = 'none';
+        gameRunning = true;
+        loop(); // Resume game loop
+    }
+
+    function updateSkillPanel() {
+        document.getElementById('spRemain').innerText = player.skillPoints;
+        document.getElementById('spHp').innerText = player.bonusPoints.hp;
+        document.getElementById('spAtk').innerText = player.bonusPoints.atk;
+        document.getElementById('spDef').innerText = player.bonusPoints.def;
+        document.getElementById('spSpd').innerText = player.bonusPoints.spd;
+    }
+
+    function allocate(attr) {
+        if (player.skillPoints <= 0) return;
+        player.allocatePoint(attr);
+        updateSkillPanel();
+        if (player.skillPoints <= 0) {
+            hideSkillPanel();
+        }
+    }
+
+    // --- 输入与初始化 ---
+    function init() {
+        w = canvas.width = window.innerWidth;
+        h = canvas.height = window.innerHeight;
+        
+        player = new Player();
+        entities = [player];
+        particles = [];
+        texts = [];
+        
+        // 初始化鼠标位置为玩家位置
+        mouse.worldX = player.x;
+        mouse.worldY = player.y;
+        mouse.x = w / 2;
+        mouse.y = h / 2;
+        
+        gameRunning = true;
+        ui.msg.style.display = 'none';
+        loop();
+    }
+    
+    function endGame(reason) {
+        gameRunning = false;
+        ui.endReason.innerText = reason;
+        ui.msg.style.display = 'block';
+    }
+
+    window.addEventListener('resize', () => { w = canvas.width = window.innerWidth; h = canvas.height = window.innerHeight; });
+    window.addEventListener('mousemove', e => { mouse.x = e.clientX; mouse.y = e.clientY; });
+    window.addEventListener('mousedown', e => { if (e.button === 0 && player && !player.dead) player.isSprinting = true; });
+    window.addEventListener('mouseup', e => { if (e.button === 0 && player) player.isSprinting = false; });
+    window.addEventListener('touchstart', e => { if (player && !player.dead) player.isSprinting = true; }, {passive:true});
+    window.addEventListener('touchend', e => { if (player) player.isSprinting = false; }, {passive:true});
+    window.addEventListener('touchmove', e => { e.preventDefault(); mouse.x = e.touches[0].clientX; mouse.y = e.touches[0].clientY; }, {passive:false});
+    ui.msg.addEventListener('click', init);
+
+    // Start
+    init();
+
+</script>
+</body>
+</html>
