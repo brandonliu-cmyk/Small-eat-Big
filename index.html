@@ -25,6 +25,24 @@
         .skill-preview { font-size: 12px; color: #66ff66; min-width: 80px; }
         .skill-row button { background: #FFD700; color: #000; border: none; border-radius: 50%; width: 30px; height: 30px; font-size: 18px; cursor: pointer; font-weight: bold; pointer-events: auto; }
         .skill-row button:hover { background: #FFA500; }
+
+        /* 虚拟摇杆 */
+        #joystickContainer { position: fixed; display: none; z-index: 50; opacity: 0.5; pointer-events: auto; transition: opacity 0.2s; }
+        #joystickContainer.active { opacity: 0.8; }
+        #joystickBase { width: 120px; height: 120px; border-radius: 50%; background: rgba(255,255,255,0.2); border: 2px solid rgba(255,255,255,0.3); position: relative; }
+        #joystickThumb { width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,0.5); position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); pointer-events: none; }
+
+        /* 加速按钮 */
+        #sprintButton { position: fixed; display: none; width: 70px; height: 70px; border-radius: 50%; background: rgba(255,200,0,0.4); border: 2px solid rgba(255,200,0,0.6); color: white; font-size: 28px; line-height: 70px; text-align: center; z-index: 50; pointer-events: auto; transition: transform 0.1s, background 0.2s; }
+        #sprintButton.pressed { transform: scale(0.9); background: rgba(255,200,0,0.7); }
+        #sprintButton.disabled { filter: grayscale(80%); opacity: 0.4; }
+
+        /* 竖屏提示层 */
+        #landscapeOverlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); display: none; align-items: center; justify-content: center; z-index: 200; pointer-events: auto; }
+        .rotate-hint { text-align: center; color: white; }
+        .rotate-icon { font-size: 64px; display: block; margin-bottom: 16px; animation: rotatePhone 2s ease-in-out infinite; }
+        .rotate-hint p { font-size: 18px; margin: 0; }
+        @keyframes rotatePhone { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(90deg); } }
     </style>
 </head>
 <body>
@@ -80,6 +98,24 @@
     </div>
 </div>
 <div class="control-tip">🔴食肉鱼会主动攻击 / 🔵食草鱼会逃跑 / 按住左键加速冲刺</div>
+
+<!-- 虚拟摇杆 -->
+<div id="joystickContainer">
+    <div id="joystickBase">
+        <div id="joystickThumb"></div>
+    </div>
+</div>
+
+<!-- 加速按钮 -->
+<div id="sprintButton">⚡</div>
+
+<!-- 竖屏提示层 -->
+<div id="landscapeOverlay">
+    <div class="rotate-hint">
+        <span class="rotate-icon">📱</span>
+        <p>请旋转设备至横屏模式</p>
+    </div>
+</div>
 
 <canvas id="gameCanvas"></canvas>
 
@@ -1464,7 +1500,226 @@
         }
     }
     const mouse = { x: 0, y: 0, worldX: 0, worldY: 0 };
-    
+
+    // --- 设备检测与横屏管理 ---
+    function isTouchDevice() {
+        return ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+    }
+
+    function setupLandscapeMode() {
+        // 尝试使用 Screen Orientation API 锁定横屏
+        if (screen.orientation && screen.orientation.lock) {
+            screen.orientation.lock('landscape').catch(() => {
+                // API 不可用时回退到提示方式
+            });
+        }
+
+        // 监听方向变化
+        window.addEventListener('orientationchange', handleOrientationChange);
+        window.addEventListener('resize', handleOrientationChange);
+
+        // 初始检查
+        handleOrientationChange();
+    }
+
+    function handleOrientationChange() {
+        let isPortrait = window.innerHeight > window.innerWidth;
+        let overlay = document.getElementById('landscapeOverlay');
+
+        if (isPortrait && isTouchDevice()) {
+            overlay.style.display = 'flex';
+        } else {
+            overlay.style.display = 'none';
+            // 重新计算控件位置（后续任务实现）
+            if (typeof updateControlPositions === 'function') updateControlPositions();
+        }
+
+        // 更新 Canvas 尺寸
+        w = canvas.width = window.innerWidth;
+        h = canvas.height = window.innerHeight;
+    }
+
+    // --- 虚拟摇杆核心逻辑 ---
+    const joystick = {
+        active: false,
+        touchId: null,
+        baseX: 0,
+        baseY: 0,
+        thumbX: 0,
+        thumbY: 0,
+        angle: 0,
+        magnitude: 0,
+        baseRadius: 60,
+        thumbRadius: 25,
+    };
+
+    function updateJoystick(touchX, touchY) {
+        let dx = touchX - joystick.baseX;
+        let dy = touchY - joystick.baseY;
+        let dist = Math.hypot(dx, dy);
+        let maxDist = joystick.baseRadius;
+
+        if (dist > maxDist) {
+            dx = (dx / dist) * maxDist;
+            dy = (dy / dist) * maxDist;
+            dist = maxDist;
+        }
+
+        joystick.thumbX = dx;
+        joystick.thumbY = dy;
+        joystick.angle = Math.atan2(dy, dx);
+        joystick.magnitude = dist / maxDist;
+
+        // 将摇杆方向转换为世界坐标，驱动鱼的移动
+        let moveDistance = 200 * joystick.magnitude;
+        mouse.worldX = player.x + Math.cos(joystick.angle) * moveDistance;
+        mouse.worldY = player.y + Math.sin(joystick.angle) * moveDistance;
+
+        // 更新 DOM
+        updateJoystickDOM();
+    }
+
+    function updateJoystickDOM() {
+        let thumb = document.getElementById('joystickThumb');
+        if (thumb) {
+            thumb.style.transform = `translate(calc(-50% + ${joystick.thumbX}px), calc(-50% + ${joystick.thumbY}px))`;
+        }
+    }
+
+    function resetJoystick() {
+        joystick.active = false;
+        joystick.touchId = null;
+        joystick.thumbX = 0;
+        joystick.thumbY = 0;
+        joystick.magnitude = 0;
+        // 更新 DOM：摇杆头回到中心
+        updateJoystickDOM();
+        // 移除 active 样式
+        let container = document.getElementById('joystickContainer');
+        if (container) container.classList.remove('active');
+    }
+
+    // --- 加速按钮状态与逻辑 ---
+    const sprintBtn = {
+        active: false,
+        touchId: null,
+        element: null,  // DOM 引用，在 initTouchControls 中赋值
+    };
+
+    function sprintButtonDown(touchId) {
+        sprintBtn.active = true;
+        sprintBtn.touchId = touchId;
+        if (player && !player.dead) player.isSprinting = true;
+        if (sprintBtn.element) sprintBtn.element.classList.add('pressed');
+    }
+
+    function sprintButtonUp() {
+        sprintBtn.active = false;
+        sprintBtn.touchId = null;
+        if (player) player.isSprinting = false;
+        if (sprintBtn.element) sprintBtn.element.classList.remove('pressed');
+    }
+
+    // --- 多点触控输入管理器 ---
+
+    function isInJoystickArea(x, y) {
+        let dx = x - joystick.baseX;
+        let dy = y - joystick.baseY;
+        return Math.hypot(dx, dy) <= joystick.baseRadius * 2;
+    }
+
+    function isInSprintButtonArea(x, y) {
+        if (!sprintBtn.element) return false;
+        let rect = sprintBtn.element.getBoundingClientRect();
+        return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+    }
+
+    function handleTouchStart(e) {
+        e.preventDefault();
+        if (!gameRunning || !player || player.dead) return;
+        for (let touch of e.changedTouches) {
+            let x = touch.clientX;
+            let y = touch.clientY;
+
+            if (isInJoystickArea(x, y) && joystick.touchId === null) {
+                joystick.touchId = touch.identifier;
+                joystick.active = true;
+                document.getElementById('joystickContainer').classList.add('active');
+                updateJoystick(x, y);
+            } else if (isInSprintButtonArea(x, y) && sprintBtn.touchId === null) {
+                sprintButtonDown(touch.identifier);
+            }
+        }
+    }
+
+    function handleTouchMove(e) {
+        e.preventDefault();
+        for (let touch of e.changedTouches) {
+            if (touch.identifier === joystick.touchId) {
+                updateJoystick(touch.clientX, touch.clientY);
+            }
+        }
+    }
+
+    function handleTouchEnd(e) {
+        for (let touch of e.changedTouches) {
+            if (touch.identifier === joystick.touchId) {
+                resetJoystick();
+            }
+            if (touch.identifier === sprintBtn.touchId) {
+                sprintButtonUp();
+            }
+        }
+    }
+
+    function updateControlPositions() {
+        let vw = window.innerWidth;
+        let vh = window.innerHeight;
+
+        // 摇杆：左下方，距左 15%，距底 20%
+        joystick.baseX = vw * 0.15;
+        joystick.baseY = vh * 0.80;
+
+        // 加速按钮：右下方，距右 10%，距底 20%
+        let sprintX = vw * 0.90;
+        let sprintY = vh * 0.80;
+
+        // 更新 DOM 位置
+        let joystickEl = document.getElementById('joystickContainer');
+        if (joystickEl) {
+            joystickEl.style.left = (joystick.baseX - joystick.baseRadius) + 'px';
+            joystickEl.style.top = (joystick.baseY - joystick.baseRadius) + 'px';
+        }
+
+        if (sprintBtn.element) {
+            sprintBtn.element.style.left = (sprintX - 35) + 'px';
+            sprintBtn.element.style.top = (sprintY - 35) + 'px';
+        }
+    }
+
+    function initTouchControls() {
+        if (!isTouchDevice()) return;
+
+        // 初始化 DOM 引用
+        sprintBtn.element = document.getElementById('sprintButton');
+
+        // 显示触摸控件
+        document.getElementById('joystickContainer').style.display = 'block';
+        document.getElementById('sprintButton').style.display = 'block';
+
+        // 设置横屏模式
+        setupLandscapeMode();
+
+        // 计算控件位置
+        updateControlPositions();
+
+        // 更新控制提示文字（触屏设备）
+        let tipEl = document.querySelector('.control-tip');
+        if (tipEl) {
+            tipEl.innerText = '🔴食肉鱼会主动攻击 / 🔵食草鱼会逃跑 / 使用摇杆移动 / 按住⚡加速冲刺';
+        }
+    }
+
     function loop() {
         if (!gameRunning) return;
         requestAnimationFrame(loop);
@@ -1565,6 +1820,15 @@
             player.draw(ctx);
             checkCollisions();
             checkEnemyHunting();
+
+            // 更新加速按钮疲惫状态视觉
+            if (sprintBtn.element && isTouchDevice()) {
+                if (player.isExhausted) {
+                    sprintBtn.element.classList.add('disabled');
+                } else {
+                    sprintBtn.element.classList.remove('disabled');
+                }
+            }
         }
 
         // 绘制粒子（世界空间）
@@ -1609,11 +1873,22 @@
         gameRunning = false;
         document.getElementById('skillPanel').style.display = 'flex';
         updateSkillPanel();
+        // 隐藏触摸控件
+        if (typeof isTouchDevice === 'function' && isTouchDevice()) {
+            document.getElementById('joystickContainer').style.display = 'none';
+            document.getElementById('sprintButton').style.display = 'none';
+        }
     }
 
     function hideSkillPanel() {
         document.getElementById('skillPanel').style.display = 'none';
         gameRunning = true;
+        // 恢复触摸控件
+        if (typeof isTouchDevice === 'function' && isTouchDevice()) {
+            document.getElementById('joystickContainer').style.display = 'block';
+            document.getElementById('sprintButton').style.display = 'block';
+            updateControlPositions();
+        }
         loop(); // Resume game loop
     }
 
@@ -1658,6 +1933,8 @@
         mouse.worldY = player.y;
         mouse.x = w / 2;
         mouse.y = h / 2;
+
+        initTouchControls();
         
         gameRunning = true;
         ui.msg.style.display = 'none';
@@ -1668,15 +1945,21 @@
         gameRunning = false;
         ui.endReason.innerText = reason;
         ui.msg.style.display = 'block';
+        // 隐藏触摸控件
+        if (typeof isTouchDevice === 'function' && isTouchDevice()) {
+            document.getElementById('joystickContainer').style.display = 'none';
+            document.getElementById('sprintButton').style.display = 'none';
+        }
     }
 
     window.addEventListener('resize', () => { w = canvas.width = window.innerWidth; h = canvas.height = window.innerHeight; });
     window.addEventListener('mousemove', e => { mouse.x = e.clientX; mouse.y = e.clientY; });
     window.addEventListener('mousedown', e => { if (e.button === 0 && player && !player.dead) player.isSprinting = true; });
     window.addEventListener('mouseup', e => { if (e.button === 0 && player) player.isSprinting = false; });
-    window.addEventListener('touchstart', e => { if (player && !player.dead) player.isSprinting = true; }, {passive:true});
-    window.addEventListener('touchend', e => { if (player) player.isSprinting = false; }, {passive:true});
-    window.addEventListener('touchmove', e => { e.preventDefault(); mouse.x = e.touches[0].clientX; mouse.y = e.touches[0].clientY; }, {passive:false});
+    window.addEventListener('touchstart', handleTouchStart, {passive:false});
+    window.addEventListener('touchmove', handleTouchMove, {passive:false});
+    window.addEventListener('touchend', handleTouchEnd, {passive:false});
+    window.addEventListener('touchcancel', handleTouchEnd, {passive:false});
     ui.msg.addEventListener('click', init);
 
     // Start
