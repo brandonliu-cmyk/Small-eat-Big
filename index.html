@@ -87,7 +87,7 @@
     // --- 游戏配置 ---
     const CONFIG = {
         baseSize: 12,
-        baseSpeed: 5,
+        baseSpeed: 3,
         digestSlowDown: 0.6, 
         swallowRatio: 1.4,
         atkMultiplier: 2.5,
@@ -107,6 +107,12 @@
 
     const canvas = document.getElementById('gameCanvas');
     const ctx = canvas.getContext('2d');
+
+    // 背景图片
+    const bgImage = new Image();
+    bgImage.src = 'img/bg.png';
+    let bgLoaded = false;
+    bgImage.onload = () => { bgLoaded = true; };
     
     // UI 引用
     const ui = {
@@ -137,7 +143,7 @@
     let frameCount = 0;
 
     // 摄像机
-    let camera = { x: 0, y: 0 };
+    let camera = { x: 0, y: 0, zoom: 1.0 };
 
     // 区域系统：根据离岸距离(X)和深度(Y)计算区域等级 0~1
     function getZoneLevel(worldX, worldY) {
@@ -159,6 +165,394 @@
         let g = Math.floor(30 + (1 - zoneLevel) * 120);
         let b = Math.floor(60 + (1 - zoneLevel) * 90);
         return `rgb(${r},${g},${b})`;
+    }
+
+    // --- 地形系统 ---
+    let terrainObjects = []; // 石头缝、水草等
+
+    function generateTerrain() {
+        terrainObjects = [];
+        let W = CONFIG.worldWidth;
+        let H = CONFIG.worldHeight;
+
+        // 石头缝：放在世界底部，各区域散布
+        let bottomMargin = 150; // 距离世界底部的范围
+        let rockConfigs = [
+            { xMin: 50, xMax: W*0.25, count: 12, gapMin: 14, gapMax: 28 },
+            { xMin: W*0.2, xMax: W*0.5, count: 8, gapMin: 20, gapMax: 35 },
+            { xMin: W*0.45, xMax: W*0.75, count: 6, gapMin: 25, gapMax: 45 },
+            { xMin: W*0.7, xMax: W, count: 4, gapMin: 30, gapMax: 55 },
+        ];
+        for (let cfg of rockConfigs) {
+            for (let i = 0; i < cfg.count; i++) {
+                let x = cfg.xMin + Math.random() * (cfg.xMax - cfg.xMin);
+                let y = H - bottomMargin + Math.random() * (bottomMargin - 30);
+                let gap = cfg.gapMin + Math.random() * (cfg.gapMax - cfg.gapMin);
+                let rockH = gap * 2 + Math.random() * gap;
+                let rockW = gap * 0.8 + Math.random() * gap * 0.5;
+                terrainObjects.push({
+                    type: 'rock',
+                    x: x, y: y,
+                    w: rockW, h: rockH,
+                    gap: gap,
+                    color: `rgb(${80+Math.random()*40},${75+Math.random()*30},${65+Math.random()*25})`
+                });
+            }
+        }
+
+        // 水草丛：放在世界底部，从底部向上生长
+        let seaweedConfigs = [
+            { xMin: 30, xMax: W*0.3, count: 18 },
+            { xMin: W*0.25, xMax: W*0.55, count: 10 },
+            { xMin: W*0.5, xMax: W*0.8, count: 5 },
+        ];
+        for (let cfg of seaweedConfigs) {
+            for (let i = 0; i < cfg.count; i++) {
+                let x = cfg.xMin + Math.random() * (cfg.xMax - cfg.xMin);
+                let clumpW = 40 + Math.random() * 60;
+                let clumpH = 50 + Math.random() * 80;
+                let y = H - clumpH - Math.random() * 20; // 贴近底部
+                let blades = 5 + Math.floor(Math.random() * 8);
+                // 预计算每根水草的固定属性，避免绘制时闪烁
+                let bladeData = [];
+                for (let b = 0; b < blades; b++) {
+                    bladeData.push({
+                        offsetX: (b / blades) * clumpW + Math.random() * 3,
+                        height: clumpH * (0.6 + Math.random() * 0.4),
+                        width: 3 + Math.random() * 2,
+                        phaseOffset: Math.random() * Math.PI * 2,
+                        r: 30 + Math.floor(Math.random() * 20),
+                        g: 120 + Math.floor(Math.random() * 40),
+                        bl: 40 + Math.floor(Math.random() * 20),
+                    });
+                }
+                terrainObjects.push({
+                    type: 'seaweed',
+                    x: x, y: y,
+                    w: clumpW, h: clumpH,
+                    bladeData: bladeData,
+                    phase: Math.random() * Math.PI * 2
+                });
+            }
+        }
+
+        // 珊瑚礁：浅滩和近海底部，鱼群聚集点
+        let coralConfigs = [
+            { xMin: 80, xMax: W*0.3, count: 6 },
+            { xMin: W*0.2, xMax: W*0.5, count: 4 },
+            { xMin: W*0.45, xMax: W*0.7, count: 2 },
+        ];
+        for (let cfg of coralConfigs) {
+            for (let i = 0; i < cfg.count; i++) {
+                let x = cfg.xMin + Math.random() * (cfg.xMax - cfg.xMin);
+                let cw = 80 + Math.random() * 120;
+                let ch = 40 + Math.random() * 60;
+                let y = H - ch / 2 - Math.random() * 40;
+                // 预计算珊瑚分支
+                let branches = [];
+                let bCount = 4 + Math.floor(Math.random() * 5);
+                for (let b = 0; b < bCount; b++) {
+                    branches.push({
+                        ox: (b / bCount - 0.5) * cw + Math.random() * 10,
+                        h: ch * (0.5 + Math.random() * 0.5),
+                        w: 8 + Math.random() * 12,
+                        color: ['#FF6B6B','#FF8E53','#E84393','#FD79A8','#A29BFE','#FDCB6E'][Math.floor(Math.random()*6)]
+                    });
+                }
+                terrainObjects.push({
+                    type: 'coral', x: x, y: y,
+                    w: cw, h: ch, branches: branches,
+                    fishRadius: 250 // 鱼群聚集半径
+                });
+            }
+        }
+
+        // 沉船：中远海底部，大型地标，鱼群聚集
+        let shipConfigs = [
+            { xMin: W*0.25, xMax: W*0.5, count: 2 },
+            { xMin: W*0.45, xMax: W*0.75, count: 2 },
+            { xMin: W*0.7, xMax: W*0.95, count: 1 },
+        ];
+        for (let cfg of shipConfigs) {
+            for (let i = 0; i < cfg.count; i++) {
+                let x = cfg.xMin + Math.random() * (cfg.xMax - cfg.xMin);
+                let sw = 150 + Math.random() * 100;
+                let sh = 60 + Math.random() * 40;
+                let y = H - sh / 2 - Math.random() * 30;
+                let tilt = (Math.random() - 0.5) * 0.3; // 倾斜角度
+                terrainObjects.push({
+                    type: 'shipwreck', x: x, y: y,
+                    w: sw, h: sh, tilt: tilt,
+                    deckColor: `rgb(${60+Math.floor(Math.random()*30)},${45+Math.floor(Math.random()*20)},${30+Math.floor(Math.random()*15)})`,
+                    fishRadius: 350 // 鱼群聚集半径
+                });
+            }
+        }
+    }
+
+    function drawTerrain(ctx) {
+        for (let t of terrainObjects) {
+            let vw = w / camera.zoom, vh = h / camera.zoom;
+            let margin = t.type === 'shipwreck' ? 200 : 150;
+            if (t.x + margin < camera.x || t.x - margin > camera.x + vw) continue;
+            if (t.y + margin < camera.y || t.y - margin > camera.y + vh) continue;
+
+            if (t.type === 'rock') drawRock(ctx, t);
+            else if (t.type === 'seaweed') drawSeaweed(ctx, t);
+            else if (t.type === 'coral') drawCoral(ctx, t);
+            else if (t.type === 'shipwreck') drawShipwreck(ctx, t);
+        }
+    }
+
+    function drawRock(ctx, rock) {
+        let x = rock.x, y = rock.y;
+        let rw = rock.w, rh = rock.h;
+        let gap = rock.gap;
+
+        // 左侧岩石
+        ctx.fillStyle = rock.color;
+        ctx.beginPath();
+        ctx.moveTo(x - rw/2 - gap/2, y - rh/2);
+        ctx.lineTo(x - gap/2, y - rh/2 + rh*0.15);
+        ctx.lineTo(x - gap/2, y + rh/2 - rh*0.15);
+        ctx.lineTo(x - rw/2 - gap/2, y + rh/2);
+        ctx.quadraticCurveTo(x - rw/2 - gap/2 - 8, y, x - rw/2 - gap/2, y - rh/2);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(0,0,0,0.3)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // 右侧岩石
+        ctx.beginPath();
+        ctx.moveTo(x + rw/2 + gap/2, y - rh/2);
+        ctx.lineTo(x + gap/2, y - rh/2 + rh*0.15);
+        ctx.lineTo(x + gap/2, y + rh/2 - rh*0.15);
+        ctx.lineTo(x + rw/2 + gap/2, y + rh/2);
+        ctx.quadraticCurveTo(x + rw/2 + gap/2 + 8, y, x + rw/2 + gap/2, y - rh/2);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(0,0,0,0.3)";
+        ctx.stroke();
+
+        // 缝隙阴影
+        ctx.fillStyle = "rgba(0,0,0,0.25)";
+        ctx.fillRect(x - gap/2, y - rh/2 + rh*0.15, gap, rh*0.7);
+    }
+
+    function drawSeaweed(ctx, sw) {
+        let time = frameCount * 0.03 + sw.phase;
+        let baseX = sw.x - sw.w / 2;
+        let baseY = sw.y + sw.h / 2;
+
+        for (let bd of sw.bladeData) {
+            let bx = baseX + bd.offsetX;
+            let sway = Math.sin(time + bd.phaseOffset) * 12;
+
+            ctx.beginPath();
+            ctx.moveTo(bx, baseY);
+            ctx.quadraticCurveTo(bx + sway * 0.5, baseY - bd.height * 0.5, bx + sway, baseY - bd.height);
+            ctx.strokeStyle = `rgba(${bd.r},${bd.g},${bd.bl},0.8)`;
+            ctx.lineWidth = bd.width;
+            ctx.lineCap = "round";
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.arc(bx + sway, baseY - bd.height, 2, 0, Math.PI * 2);
+            ctx.fillStyle = "#2E8B57";
+            ctx.fill();
+        }
+    }
+
+    function drawCoral(ctx, coral) {
+        let x = coral.x, y = coral.y;
+        // 珊瑚基座
+        ctx.beginPath();
+        ctx.ellipse(x, y + coral.h * 0.3, coral.w * 0.4, coral.h * 0.2, 0, 0, Math.PI * 2);
+        ctx.fillStyle = "rgba(139,119,101,0.6)";
+        ctx.fill();
+
+        // 珊瑚分支
+        for (let br of coral.branches) {
+            let bx = x + br.ox;
+            let by = y + coral.h * 0.2;
+            ctx.beginPath();
+            ctx.moveTo(bx - br.w / 2, by);
+            ctx.quadraticCurveTo(bx - br.w * 0.3, by - br.h * 0.6, bx, by - br.h);
+            ctx.quadraticCurveTo(bx + br.w * 0.3, by - br.h * 0.6, bx + br.w / 2, by);
+            ctx.fillStyle = br.color;
+            ctx.fill();
+            ctx.strokeStyle = "rgba(0,0,0,0.15)";
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            // 小圆点装饰
+            ctx.beginPath();
+            ctx.arc(bx, by - br.h * 0.7, 3, 0, Math.PI * 2);
+            ctx.fillStyle = "#fff";
+            ctx.globalAlpha = 0.5;
+            ctx.fill();
+            ctx.globalAlpha = 1.0;
+        }
+    }
+
+    function drawShipwreck(ctx, ship) {
+        ctx.save();
+        ctx.translate(ship.x, ship.y);
+        ctx.rotate(ship.tilt);
+        let hw = ship.w / 2, hh = ship.h / 2;
+
+        // 船体
+        ctx.beginPath();
+        ctx.moveTo(-hw, -hh * 0.3);
+        ctx.lineTo(-hw * 0.9, hh);
+        ctx.lineTo(hw * 0.9, hh);
+        ctx.lineTo(hw, -hh * 0.3);
+        ctx.quadraticCurveTo(hw * 1.1, -hh * 0.5, hw * 0.95, -hh * 0.3);
+        ctx.closePath();
+        ctx.fillStyle = ship.deckColor;
+        ctx.fill();
+        ctx.strokeStyle = "rgba(0,0,0,0.4)";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        // 甲板线
+        ctx.beginPath();
+        ctx.moveTo(-hw * 0.85, -hh * 0.1);
+        ctx.lineTo(hw * 0.85, -hh * 0.1);
+        ctx.strokeStyle = "rgba(0,0,0,0.2)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // 桅杆（断裂）
+        ctx.beginPath();
+        ctx.moveTo(-hw * 0.1, -hh * 0.3);
+        ctx.lineTo(-hw * 0.05, -hh * 1.8);
+        ctx.lineTo(hw * 0.05, -hh * 1.5);
+        ctx.strokeStyle = "rgba(80,60,40,0.7)";
+        ctx.lineWidth = 4;
+        ctx.stroke();
+
+        // 船窗
+        ctx.fillStyle = "rgba(0,0,0,0.3)";
+        for (let i = -2; i <= 2; i++) {
+            ctx.beginPath();
+            ctx.arc(i * hw * 0.3, hh * 0.3, 5, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // 破损效果
+        ctx.beginPath();
+        ctx.moveTo(hw * 0.3, -hh * 0.3);
+        ctx.lineTo(hw * 0.4, hh * 0.5);
+        ctx.lineTo(hw * 0.5, -hh * 0.1);
+        ctx.strokeStyle = "rgba(0,0,0,0.3)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.restore();
+    }
+    function drawSeaFloor(ctx) {
+        // 海底线：从左到右逐渐变深
+        let floorPoints = [];
+        let segments = 40;
+        for (let i = 0; i <= segments; i++) {
+            let fx = (i / segments) * CONFIG.worldWidth;
+            // 大陆架：浅滩区域海底浅，远海急剧下降
+            let baseDepth;
+            let ratio = fx / CONFIG.worldWidth;
+            if (ratio < 0.3) {
+                // 浅滩：海底较浅
+                baseDepth = CONFIG.worldHeight * 0.7 + ratio * CONFIG.worldHeight * 0.3;
+            } else if (ratio < 0.5) {
+                // 大陆架边缘：急剧下降
+                let t = (ratio - 0.3) / 0.2;
+                baseDepth = CONFIG.worldHeight * 0.79 + t * CONFIG.worldHeight * 0.15;
+            } else {
+                // 深海：接近底部
+                baseDepth = CONFIG.worldHeight * 0.94 + (ratio - 0.5) * CONFIG.worldHeight * 0.05;
+            }
+            // 加一点随机起伏
+            baseDepth += Math.sin(fx * 0.01) * 20 + Math.sin(fx * 0.005) * 30;
+            floorPoints.push({ x: fx, y: Math.min(baseDepth, CONFIG.worldHeight - 5) });
+        }
+
+        // 绘制海底
+        ctx.beginPath();
+        ctx.moveTo(floorPoints[0].x, floorPoints[0].y);
+        for (let i = 1; i < floorPoints.length; i++) {
+            let prev = floorPoints[i-1];
+            let curr = floorPoints[i];
+            let cpx = (prev.x + curr.x) / 2;
+            ctx.quadraticCurveTo(prev.x, prev.y, cpx, (prev.y + curr.y) / 2);
+        }
+        ctx.lineTo(CONFIG.worldWidth, CONFIG.worldHeight);
+        ctx.lineTo(0, CONFIG.worldHeight);
+        ctx.closePath();
+
+        // 沙地渐变
+        let grad = ctx.createLinearGradient(0, CONFIG.worldHeight * 0.7, 0, CONFIG.worldHeight);
+        grad.addColorStop(0, "rgba(194,178,128,0.6)");
+        grad.addColorStop(0.5, "rgba(160,140,100,0.7)");
+        grad.addColorStop(1, "rgba(80,70,50,0.8)");
+        ctx.fillStyle = grad;
+        ctx.fill();
+        ctx.strokeStyle = "rgba(160,140,100,0.5)";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+    }
+
+    // 检查实体是否在石头缝内
+    function isInsideRockGap(entity) {
+        for (let t of terrainObjects) {
+            if (t.type !== 'rock') continue;
+            let dx = Math.abs(entity.x - t.x);
+            let dy = Math.abs(entity.y - t.y);
+            if (dx < t.gap / 2 + entity.radius * 0.3 && dy < t.h / 2) {
+                return t;
+            }
+        }
+        return null;
+    }
+
+    // 检查实体是否在水草丛内
+    function isInsideSeaweed(entity) {
+        for (let t of terrainObjects) {
+            if (t.type !== 'seaweed') continue;
+            let dx = Math.abs(entity.x - t.x);
+            let dy = entity.y - t.y;
+            if (dx < t.w / 2 + 10 && dy > -10 && dy < t.h + 10) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // 石头缝碰撞：体型大于缝隙的鱼被弹开，加速撞击会掉血
+    function checkTerrainCollisions(entity) {
+        for (let t of terrainObjects) {
+            if (t.type !== 'rock') continue;
+            if (entity.radius <= t.gap / 2) continue;
+
+            let dx = entity.x - t.x;
+            let dy = entity.y - t.y;
+            let halfW = t.w / 2 + t.gap / 2 + entity.radius;
+            let halfH = t.h / 2 + entity.radius;
+
+            if (Math.abs(dx) < halfW && Math.abs(dy) < halfH) {
+                let pushAngle = Math.atan2(dy, dx);
+                let pushForce = 3;
+                entity.vx += Math.cos(pushAngle) * pushForce;
+                entity.vy += Math.sin(pushAngle) * pushForce;
+
+                // 加速撞击掉血
+                if (entity.type === 'player' && entity.isSprinting && !entity.isExhausted && entity.cooldown <= 0) {
+                    let dmg = Math.floor(entity.maxHp * 0.05) + 3;
+                    entity.hp -= dmg;
+                    entity.cooldown = 30;
+                    spawnText(entity.x, entity.y - entity.radius, "-" + dmg, "#ff8800");
+                    spawnParticle(entity.x, entity.y, 5, "#ff8800");
+                    if (entity.hp <= 0) { entity.hp = 0; entity.die(); }
+                }
+            }
+        }
     }
 
     // --- 基础类 ---
@@ -190,30 +584,28 @@
         }
 
         takeDamage(amount, sourceX, sourceY) {
-            // 计算减伤：伤害 = 攻击 - 防御
-            let finalDmg = Math.max(1, amount - this.def); // 至少扣1点血
-            
+            let finalDmg = Math.max(1, amount - this.def);
             this.hp -= finalDmg;
             
-            // 击退效果
             let angle = Math.atan2(this.y - sourceY, this.x - sourceX);
             let force = 10; 
             this.vx += Math.cos(angle) * force;
             this.vy += Math.sin(angle) * force;
 
-            // 飘字
             spawnText(this.x, this.y - this.radius, `-${Math.floor(finalDmg)}`, "#ff3333");
             spawnParticle(this.x, this.y, 5, "#ff0000");
+
+            // 食肉鱼被攻击 → 激起反击仇恨
+            if (this.type === 'enemy' && this.isCarnivore && !this.retaliate) {
+                this.retaliate = true;
+                this.retaliateTimer = 300; // 约5秒反击状态
+                this.aggroState = true;
+                this.aggroLostTimer = 0;
+            }
 
             if (this.hp <= 0) {
                 this.hp = 0;
                 this.die();
-            } else {
-                // 如果没死，但受到重击，掉落“肉块”（经验值）
-                // 模拟“撕咬”效果
-                if (Math.random() > 0.5) {
-                    spawnFood(this.x, this.y, 3, this.radius * 0.5); 
-                }
             }
         }
 
@@ -323,18 +715,41 @@
         }
 
         getExpToNextLevel() {
+            // 经验值逐级累加：50, 80, 110, 140, ...
             return CONFIG.expBase + (this.level - 1) * CONFIG.expPerLevel;
+        }
+
+        // 获取成长阶段
+        getStage() {
+            if (this.level < 10) return 0;  // 出生期
+            if (this.level < 30) return 1;  // 幼年期
+            if (this.level < 50) return 2;  // 亚成年期
+            return 3;                        // 成年期
+        }
+
+        // 根据等级计算目标体型（每5级增长一次）
+        getTargetRadiusByLevel() {
+            let growthSteps = Math.floor(this.level / 5);
+            return CONFIG.baseSize + growthSteps * 1.5;
         }
 
         addExp(amount) {
             if (amount <= 0) return;
             this.exp += amount;
+            let oldLevel = this.level;
             while (this.exp >= this.getExpToNextLevel()) {
                 this.exp -= this.getExpToNextLevel();
                 this.level++;
-                this.skillPoints++;
                 spawnText(this.x, this.y - 30, "升级! Lv." + this.level, "#FFFF00");
-                if (typeof showSkillPanel === 'function') showSkillPanel();
+                // 每5级给技能点并弹出面板
+                if (this.level % 5 === 0) {
+                    this.skillPoints++;
+                    if (typeof showSkillPanel === 'function') showSkillPanel();
+                }
+            }
+            // 每5级更新一次体型目标
+            if (Math.floor(this.level / 5) > Math.floor(oldLevel / 5)) {
+                this.targetRadius = this.getTargetRadiusByLevel();
             }
         }
 
@@ -357,14 +772,12 @@
                 ui.digestBar.style.width = Math.min(pct, 100) + "%";
 
                 if (this.digestTimer <= 0) {
-                    // 消化结算：增加体型，回血
-                    this.targetRadius += this.stomach * 0.1;
+                    // 消化结算：回血（不再增加体型，体型由等级控制）
                     this.hp = Math.min(this.hp + this.stomach * 2, this.maxHp);
                     
                     this.stomach = 0;
                     this.isDigesting = false;
                     ui.digestBox.style.opacity = "0";
-                    spawnText(this.x, this.y - 30, "UP!", "#FFFF00");
                 }
             }
 
@@ -420,7 +833,8 @@
             this.y = Math.max(this.radius, Math.min(CONFIG.worldHeight - this.radius, this.y));
 
             // 更新UI
-            ui.level.innerText = this.level;
+            let stageNames = ["出生期", "幼年期", "亚成年期", "成年期"];
+            ui.level.innerText = this.level + " (" + stageNames[this.getStage()] + ")";
             ui.exp.innerText = Math.floor(this.exp) + "/" + this.getExpToNextLevel();
             ui.hp.innerText = Math.floor(this.hp) + "/" + Math.floor(this.maxHp);
             ui.atk.innerText = this.atk;
@@ -443,33 +857,151 @@
         draw(ctx) {
             ctx.save();
             ctx.translate(this.x, this.y);
-            // 旋转朝向鼠标（世界坐标）
             let angle = Math.atan2(mouse.worldY - this.y, mouse.worldX - this.x);
-            ctx.rotate(angle);
+            // 鱼只做水平翻转（朝左/朝右），不做上下旋转，保持背部朝上
+            let facingLeft = Math.abs(angle) > Math.PI / 2;
+            if (facingLeft) {
+                ctx.scale(-1, 1);
+            }
 
-            // 身体
+            let r = this.radius;
+            let stage = this.getStage();
+
+            // 大白鲨配色（按阶段变化）
+            let bodyColor, bellyColor, finColor, eyeColor;
+            if (stage === 0) {
+                // 出生期：浅灰蓝，小巧
+                bodyColor = "#8899AA";
+                bellyColor = "#C8D8E8";
+                finColor = "#778899";
+                eyeColor = "#334455";
+            } else if (stage === 1) {
+                // 幼年期：灰色渐深
+                bodyColor = "#6B7B8D";
+                bellyColor = "#B8C8D8";
+                finColor = "#5A6A7C";
+                eyeColor = "#223344";
+            } else if (stage === 2) {
+                // 亚成年期：深灰蓝
+                bodyColor = "#4A5A6A";
+                bellyColor = "#A0B0C0";
+                finColor = "#3A4A5A";
+                eyeColor = "#112233";
+            } else {
+                // 成年期：经典大白鲨深灰
+                bodyColor = "#3A4550";
+                bellyColor = "#E0E8F0";
+                finColor = "#2A3540";
+                eyeColor = "#000000";
+            }
+
+            // 消化中颜色偏暖
+            if (this.isDigesting) {
+                bodyColor = "#6A6040";
+                bellyColor = "#C8C0A0";
+            }
+
+            // 身体（流线型椭圆）
+            let bodyLen = r * (1.2 + stage * 0.1);
+            let bodyH = r * (0.7 + stage * 0.03);
             ctx.beginPath();
-            ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
-            ctx.fillStyle = this.isDigesting ? "#D4A017" : this.color;
+            ctx.ellipse(0, 0, bodyLen, bodyH, 0, 0, Math.PI * 2);
+            ctx.fillStyle = bodyColor;
             ctx.fill();
-            ctx.lineWidth = 2;
-            ctx.strokeStyle = "#fff";
-            ctx.stroke();
+
+            // 腹部（白色，大白鲨标志性特征）
+            ctx.beginPath();
+            ctx.ellipse(r * 0.05, bodyH * 0.25, bodyLen * 0.75, bodyH * 0.5, 0, 0, Math.PI);
+            ctx.fillStyle = bellyColor;
+            ctx.fill();
+
+            // 尾鳍（月牙形）
+            let tailSize = 0.5 + stage * 0.1;
+            ctx.beginPath();
+            ctx.moveTo(-bodyLen * 0.8, 0);
+            ctx.lineTo(-bodyLen * (1.1 + tailSize * 0.3), -r * tailSize);
+            ctx.quadraticCurveTo(-bodyLen * 0.95, -r * 0.1, -bodyLen * 0.75, 0);
+            ctx.moveTo(-bodyLen * 0.8, 0);
+            ctx.lineTo(-bodyLen * (1.1 + tailSize * 0.3), r * tailSize);
+            ctx.quadraticCurveTo(-bodyLen * 0.95, r * 0.1, -bodyLen * 0.75, 0);
+            ctx.fillStyle = finColor;
+            ctx.fill();
+
+            // 背鳍（三角形，大白鲨标志）
+            let dorsalH = r * (0.6 + stage * 0.15);
+            ctx.beginPath();
+            ctx.moveTo(-r * 0.1, -bodyH);
+            ctx.lineTo(r * 0.15, -bodyH - dorsalH);
+            ctx.lineTo(r * 0.4, -bodyH * 0.9);
+            ctx.fillStyle = finColor;
+            ctx.fill();
+
+            // 胸鳍（两侧）
+            if (stage >= 1) {
+                let pfinLen = r * (0.4 + stage * 0.08);
+                ctx.beginPath();
+                ctx.moveTo(r * 0.1, bodyH * 0.6);
+                ctx.lineTo(-r * 0.1, bodyH * 0.6 + pfinLen);
+                ctx.lineTo(r * 0.3, bodyH * 0.7);
+                ctx.fillStyle = finColor;
+                ctx.fill();
+            }
+
+            // 鳃裂（成年期3条线）
+            if (stage >= 2) {
+                ctx.strokeStyle = "rgba(0,0,0,0.3)";
+                ctx.lineWidth = 1;
+                for (let i = 0; i < 3; i++) {
+                    let gx = r * 0.35 + i * r * 0.08;
+                    ctx.beginPath();
+                    ctx.moveTo(gx, -bodyH * 0.3);
+                    ctx.lineTo(gx, bodyH * 0.15);
+                    ctx.stroke();
+                }
+            }
 
             // 眼睛
-            ctx.fillStyle = "white";
-            ctx.beginPath(); ctx.arc(this.radius*0.5, -this.radius*0.3, this.radius*0.3, 0, Math.PI*2); ctx.fill();
-            ctx.fillStyle = "black";
-            ctx.beginPath(); ctx.arc(this.radius*0.6, -this.radius*0.3, this.radius*0.1, 0, Math.PI*2); ctx.fill();
+            let eyeR = r * (0.15 - stage * 0.01);
+            ctx.fillStyle = "#fff";
+            ctx.beginPath();
+            ctx.arc(bodyLen * 0.55, -bodyH * 0.3, eyeR * 1.3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = eyeColor;
+            ctx.beginPath();
+            ctx.arc(bodyLen * 0.58, -bodyH * 0.3, eyeR * 0.7, 0, Math.PI * 2);
+            ctx.fill();
 
-            // 攻击刺 (如果攻击力高，显示刺)
-            if(this.atk > 30) {
-                 ctx.beginPath();
-                 ctx.moveTo(this.radius, 0);
-                 ctx.lineTo(this.radius+10, 0);
-                 ctx.strokeStyle = "#ff0000";
-                 ctx.stroke();
+            // 嘴巴 + 牙齿（阶段越高越明显）
+            if (stage >= 1) {
+                ctx.beginPath();
+                ctx.moveTo(bodyLen * 0.85, bodyH * 0.1);
+                ctx.lineTo(bodyLen * 1.0, 0);
+                ctx.lineTo(bodyLen * 0.85, -bodyH * 0.1);
+                ctx.strokeStyle = "rgba(0,0,0,0.4)";
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
             }
+            if (stage >= 2) {
+                // 牙齿
+                ctx.fillStyle = "#fff";
+                let teethCount = stage === 2 ? 3 : 5;
+                for (let i = 0; i < teethCount; i++) {
+                    let tx = bodyLen * 0.88 + i * 1.2;
+                    let ty = bodyH * 0.05;
+                    ctx.beginPath();
+                    ctx.moveTo(tx, ty - 2);
+                    ctx.lineTo(tx + 1.5, ty + 2);
+                    ctx.lineTo(tx - 1, ty + 2);
+                    ctx.fill();
+                }
+            }
+
+            // 身体轮廓
+            ctx.beginPath();
+            ctx.ellipse(0, 0, bodyLen, bodyH, 0, 0, Math.PI * 2);
+            ctx.strokeStyle = "rgba(0,0,0,0.2)";
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
 
             ctx.restore();
             super.draw(ctx);
@@ -483,16 +1015,22 @@
 
     class Enemy extends Entity {
         constructor(isCarnivore) {
-            // 根据玩家所在区域调整鱼的大小
+            // 根据玩家所在区域调整鱼的大小（线性难度曲线）
             let pZone = getZoneLevel(player.x, player.y);
-            let zoneSizeBoost = 1 + pZone * 1.5; // 深水区鱼更大 (1x ~ 2.5x)
             let r;
             if (isCarnivore) {
-                r = Math.random() < 0.15 ? (player.radius * 2.5) : (Math.random() * player.radius * 1.2 + 8);
-                r *= (0.8 + pZone * 0.6); // 深水区食肉鱼更大
+                // 浅滩：食肉鱼体型接近或略小于玩家；深海：出现大型食肉鱼
+                let baseR = Math.random() * player.radius * 0.8 + 5;
+                // Boss概率随区域增加：浅滩5%，深海20%
+                let bossChance = 0.05 + pZone * 0.15;
+                if (Math.random() < bossChance) {
+                    baseR = player.radius * (1.5 + pZone * 1.5);
+                }
+                r = baseR * (0.9 + pZone * 0.4);
             } else {
-                r = Math.random() * player.radius * 0.9 + 4;
-                r *= (0.7 + pZone * 0.5);
+                // 食草鱼：始终偏小，深海稍大
+                r = Math.random() * player.radius * 0.7 + 3;
+                r *= (0.8 + pZone * 0.3);
             }
             // 在玩家周围随机位置生成（屏幕外一圈）
             let spawnAngle = Math.random() * Math.PI * 2;
@@ -506,11 +1044,23 @@
             super(x, y, r);
             this.type = "enemy";
             this.isCarnivore = isCarnivore;
-            this.detectRange = isCarnivore ? 200 : 180; // 初始感知范围
-            this.aggroRange = isCarnivore ? 300 : 0;    // 仇恨保持范围（比感知范围大）
-            this.aggroState = false;  // 是否处于仇恨状态
-            this.aggroLostTimer = 0;  // 脱离仇恨范围后的冷却计时（帧数）
-            this.aggroLostDelay = 120; // 脱离仇恨范围后多久放弃追逐（约2秒）
+            this.detectRange = isCarnivore ? 200 : 180;
+            this.aggroRange = isCarnivore ? 300 : 0;
+            this.aggroState = false;
+            this.aggroLostTimer = 0;
+            this.aggroLostDelay = 120;
+
+            // 饱食度系统（仅食肉鱼）
+            this.maxHunger = 100;
+            this.hunger = isCarnivore ? (30 + Math.random() * 70) : 100; // 初始随机饱食度
+            this.hungerDecay = 0.02 + Math.random() * 0.02; // 每帧饥饿衰减
+            this.isHungry = false;   // hunger < 40 为饥饿
+            this.retaliate = false;  // 被攻击后反击标记
+            this.retaliateTimer = 0; // 反击持续时间
+            
+            // 消化系统（食肉鱼）
+            this.stomach = 0;
+            this.digestTimer = 0;
             
             // 巡逻逻辑（默认朝向玩家方向）
             this.angle = Math.atan2(player.y - y, player.x - x) + (Math.random()-0.5);
@@ -521,23 +1071,42 @@
         }
 
         update() {
+            // 饱食度衰减（仅食肉鱼）
+            if (this.isCarnivore) {
+                this.hunger -= this.hungerDecay;
+                if (this.hunger < 0) this.hunger = 0;
+                this.isHungry = this.hunger < 40;
+
+                // 消化
+                if (this.digestTimer > 0) {
+                    this.digestTimer--;
+                    if (this.digestTimer <= 0) {
+                        this.hp = Math.min(this.hp + this.stomach * 2, this.maxHp);
+                        this.stomach = 0;
+                    }
+                }
+
+                // 反击计时
+                if (this.retaliateTimer > 0) {
+                    this.retaliateTimer--;
+                    if (this.retaliateTimer <= 0) this.retaliate = false;
+                }
+            }
+
             let dx = player.x - this.x;
             let dy = player.y - this.y;
             let distToPlayer = Math.hypot(dx, dy);
-            let lerpFactor = 0.03; // 默认巡逻插值（平滑）
+            let lerpFactor = 0.03;
 
             if (this.isCarnivore) {
-                // 自身血量低于一半 → 受伤逃跑
                 let isWounded = this.hp < this.maxHp * 0.5;
-                // 玩家体型远大于自己 → 害怕
                 let isScared = player.radius > this.radius * CONFIG.swallowRatio;
-                // 玩家血量低于一半 → 嗅到血腥味，即使体型小也敢进攻
                 let playerWeak = player.hp < player.maxHp * 0.5;
-                // 体型小但玩家虚弱时，不再害怕
                 let overrideScared = isScared && playerWeak;
+                // 是否有攻击意愿：饥饿 或 被攻击反击
+                let wantsToFight = this.isHungry || this.retaliate;
 
                 if (isWounded && distToPlayer < this.aggroRange) {
-                    // 自己受伤严重 → 逃跑优先
                     let fleeAngle = Math.atan2(-dy, -dx);
                     let fleeSpeed = Math.min(3.5, (20 / this.radius) + 1.5);
                     this.baseVx = Math.cos(fleeAngle) * fleeSpeed;
@@ -545,22 +1114,19 @@
                     lerpFactor = 0.2;
                     this.aggroState = false;
                 } else if (isScared && !overrideScared && distToPlayer < this.detectRange) {
-                    // 体型差距太大且玩家没虚弱 → 逃跑
                     let fleeAngle = Math.atan2(-dy, -dx);
                     let fleeSpeed = Math.min(3.5, (20 / this.radius) + 1.5);
                     this.baseVx = Math.cos(fleeAngle) * fleeSpeed;
                     this.baseVy = Math.sin(fleeAngle) * fleeSpeed;
                     lerpFactor = 0.2;
                     this.aggroState = false;
-                } else if (!isScared || overrideScared) {
-                    // 正常仇恨追击逻辑（或玩家虚弱时小鱼也敢追）
+                } else if (wantsToFight && (!isScared || overrideScared)) {
+                    // 饥饿或被攻击时才主动追击
                     let canAggro = overrideScared || this.radius >= player.radius * 0.6;
-
                     if (canAggro && !this.aggroState && distToPlayer < this.detectRange) {
                         this.aggroState = true;
                         this.aggroLostTimer = 0;
                     }
-
                     if (this.aggroState) {
                         if (distToPlayer < this.aggroRange) {
                             this.aggroLostTimer = 0;
@@ -583,6 +1149,17 @@
                                 lerpFactor = 0.15;
                             }
                         }
+                    }
+                } else {
+                    // 饱食且未被攻击 → 不主动攻击，正常游荡
+                    this.aggroState = false;
+                    this.wanderTimer--;
+                    if (this.wanderTimer <= 0) {
+                        this.wanderTimer = 60 + Math.random() * 120;
+                        let wanderAngle = Math.random() * Math.PI * 2;
+                        let wanderSpeed = Math.min(1.2, (10 / this.radius) + 0.3);
+                        this.baseVx = Math.cos(wanderAngle) * wanderSpeed;
+                        this.baseVy = Math.sin(wanderAngle) * wanderSpeed;
                     }
                 }
             } else {
@@ -614,6 +1191,15 @@
             // 世界边界
             this.x = Math.max(this.radius, Math.min(CONFIG.worldWidth - this.radius, this.x));
             this.y = Math.max(this.radius, Math.min(CONFIG.worldHeight - this.radius, this.y));
+
+            // 石头缝碰撞
+            checkTerrainCollisions(this);
+
+            // 水草消除仇恨：如果追踪目标在水草中，放弃追逐
+            if (this.aggroState && isInsideSeaweed(player)) {
+                this.aggroState = false;
+                this.aggroLostTimer = 0;
+            }
         }
 
         draw(ctx) {
@@ -621,7 +1207,11 @@
             // 朝向移动方向
             let moveAngle = Math.atan2(this.vy, this.vx);
             ctx.translate(this.x, this.y);
-            ctx.rotate(moveAngle);
+            // 鱼只做水平翻转，不做上下旋转，保持背部朝上
+            let facingLeft = Math.abs(moveAngle) > Math.PI / 2;
+            if (facingLeft) {
+                ctx.scale(-1, 1);
+            }
 
             let r = this.radius;
 
@@ -839,7 +1429,40 @@
         }
     }
 
-    // --- 主循环 ---
+    // 食肉鱼捕食其他鱼（饥饿时）
+    function checkEnemyHunting() {
+        for (let i = 0; i < entities.length; i++) {
+            let a = entities[i];
+            if (a.dead || a.type !== 'enemy' || !a.isCarnivore || !a.isHungry) continue;
+
+            for (let j = 0; j < entities.length; j++) {
+                let b = entities[j];
+                if (b.dead || b === a || b.type === 'player' || b.type === 'food') continue;
+
+                let dx = a.x - b.x;
+                let dy = a.y - b.y;
+                let dist = Math.hypot(dx, dy);
+                if (dist < a.radius + b.radius) {
+                    // 体型碾压 → 吞食
+                    if (a.radius > b.radius * CONFIG.swallowRatio) {
+                        b.dead = true;
+                        spawnParticle(b.x, b.y, 10, b.isCarnivore ? "#CC2200" : "#4FC3F7");
+                        // 进食：增加饱食度，开始消化
+                        a.hunger = Math.min(a.maxHunger, a.hunger + b.radius * 2);
+                        a.stomach += b.radius;
+                        a.digestTimer = Math.floor(b.radius * 3);
+                        a.hp = Math.min(a.hp + b.radius, a.maxHp);
+                    }
+                    // 体型接近 → 互相弹开（不打架）
+                    else {
+                        let angle = Math.atan2(dy, dx);
+                        a.vx += Math.cos(angle) * 1.5;
+                        a.vy += Math.sin(angle) * 1.5;
+                    }
+                }
+            }
+        }
+    }
     const mouse = { x: 0, y: 0, worldX: 0, worldY: 0 };
     
     function loop() {
@@ -848,50 +1471,82 @@
         frameCount++;
 
         // 更新摄像机跟随玩家
-        camera.x = player.x - w / 2;
-        camera.y = player.y - h / 2;
+        // 缩放：让玩家鱼在屏幕上始终约2格(100px)大小
+        let targetScreenSize = 100; // 玩家在屏幕上的目标像素大小
+        let targetZoom = targetScreenSize / (player.radius * 2);
+        targetZoom = Math.max(0.3, Math.min(2.0, targetZoom)); // 限制缩放范围
+        // 平滑过渡
+        camera.zoom += (targetZoom - camera.zoom) * 0.02;
+
+        let viewW = w / camera.zoom;
+        let viewH = h / camera.zoom;
+        camera.x = player.x - viewW / 2;
+        camera.y = player.y - viewH / 2;
         // 限制摄像机在世界边界内
-        camera.x = Math.max(0, Math.min(CONFIG.worldWidth - w, camera.x));
-        camera.y = Math.max(0, Math.min(CONFIG.worldHeight - h, camera.y));
+        camera.x = Math.max(0, Math.min(CONFIG.worldWidth - viewW, camera.x));
+        camera.y = Math.max(0, Math.min(CONFIG.worldHeight - viewH, camera.y));
 
-        // 鼠标屏幕坐标 → 世界坐标
-        mouse.worldX = mouse.x + camera.x;
-        mouse.worldY = mouse.y + camera.y;
+        // 鼠标屏幕坐标 → 世界坐标（考虑缩放）
+        mouse.worldX = camera.x + mouse.x / camera.zoom;
+        mouse.worldY = camera.y + mouse.y / camera.zoom;
 
-        // 背景：根据玩家所在区域渲染水色
+        // 背景
         let zl = getZoneLevel(player.x, player.y);
-        ctx.fillStyle = getWaterColor(zl);
-        ctx.fillRect(0, 0, w, h);
+        if (bgLoaded) {
+            // 背景图拉伸覆盖整个画布
+            ctx.drawImage(bgImage, 0, 0, w, h);
+            // 叠加区域色调
+            ctx.fillStyle = getWaterColor(zl);
+            ctx.globalAlpha = 0.35;
+            ctx.fillRect(0, 0, w, h);
+            ctx.globalAlpha = 1.0;
+        } else {
+            ctx.fillStyle = getWaterColor(zl);
+            ctx.fillRect(0, 0, w, h);
+        }
 
-        // === 世界空间绘制（摄像机变换）===
+        // === 世界空间绘制（摄像机变换 + 缩放）===
         ctx.save();
+        ctx.scale(camera.zoom, camera.zoom);
         ctx.translate(-camera.x, -camera.y);
 
         // 绘制背景网格（世界空间）
+        let viewW2 = w / camera.zoom;
+        let viewH2 = h / camera.zoom;
         ctx.strokeStyle = "rgba(255,255,255,0.05)";
         ctx.lineWidth = 1;
         let gridSize = 50;
         let startX = Math.floor(camera.x / gridSize) * gridSize;
         let startY = Math.floor(camera.y / gridSize) * gridSize;
-        for (let gx = startX; gx < camera.x + w + gridSize; gx += gridSize) {
-            ctx.beginPath(); ctx.moveTo(gx, camera.y); ctx.lineTo(gx, camera.y + h); ctx.stroke();
+        for (let gx = startX; gx < camera.x + viewW2 + gridSize; gx += gridSize) {
+            ctx.beginPath(); ctx.moveTo(gx, camera.y); ctx.lineTo(gx, camera.y + viewH2); ctx.stroke();
         }
-        for (let gy = startY; gy < camera.y + h + gridSize; gy += gridSize) {
-            ctx.beginPath(); ctx.moveTo(camera.x, gy); ctx.lineTo(camera.x + w, gy); ctx.stroke();
+        for (let gy = startY; gy < camera.y + viewH2 + gridSize; gy += gridSize) {
+            ctx.beginPath(); ctx.moveTo(camera.x, gy); ctx.lineTo(camera.x + viewW2, gy); ctx.stroke();
         }
 
         // 绘制岸边指示线（x=0处）
         if (camera.x < 50) {
             ctx.strokeStyle = "rgba(194,178,128,0.5)";
             ctx.lineWidth = 4;
-            ctx.beginPath(); ctx.moveTo(0, camera.y); ctx.lineTo(0, camera.y + h); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(0, camera.y); ctx.lineTo(0, camera.y + viewH2); ctx.stroke();
         }
 
-        // 生成敌人（围绕玩家位置，按区域调整）
-        if (Math.random() < 0.02 && entities.length < CONFIG.maxEntities) {
+        // 绘制地形（石头缝、水草）
+        drawTerrain(ctx);
+
+        // 生成敌人（难度曲线：浅滩简单，逐渐变难）
+        // 珊瑚礁/沉船附近额外生成鱼
+        let spawnRate = 0.02;
+        for (let t of terrainObjects) {
+            if (t.type !== 'coral' && t.type !== 'shipwreck') continue;
+            let d = Math.hypot(player.x - t.x, player.y - t.y);
+            if (d < (t.fishRadius || 300)) { spawnRate = 0.05; break; }
+        }
+        if (Math.random() < spawnRate && entities.length < CONFIG.maxEntities) {
             let pZone = getZoneLevel(player.x, player.y);
-            // 深水区食肉鱼比例更高
-            let carnivorePct = 0.3 + pZone * 0.4; // 0.3~0.7
+            // 食肉鱼比例：浅滩10%，逐渐增加到深渊60%
+            let carnivorePct = 0.1 + pZone * 0.5;
             let isCarnivore = Math.random() < carnivorePct;
             entities.push(new Enemy(isCarnivore));
         }
@@ -906,8 +1561,10 @@
         // 玩家更新
         if (!player.dead) {
             player.update();
+            checkTerrainCollisions(player);
             player.draw(ctx);
             checkCollisions();
+            checkEnemyHunting();
         }
 
         // 绘制粒子（世界空间）
@@ -986,6 +1643,15 @@
         entities = [player];
         particles = [];
         texts = [];
+
+        // 生成地形
+        generateTerrain();
+
+        // 预生成初始鱼群（浅滩，以食草鱼为主）
+        for (let i = 0; i < 15; i++) {
+            let isCarnivore = Math.random() < 0.15; // 初始只有15%食肉鱼
+            entities.push(new Enemy(isCarnivore));
+        }
         
         // 初始化鼠标位置为玩家位置
         mouse.worldX = player.x;
